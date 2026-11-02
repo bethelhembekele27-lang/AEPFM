@@ -212,7 +212,13 @@ VERIFY_ET_PROCESS_ASYNC = config("VERIFY_ET_PROCESS_ASYNC", default=True, cast=b
 # Empty means the endpoint always answers 403, so nothing runs unprompted.
 CRON_SECRET = config("CRON_SECRET", default="")
 
-
+# Cache for throttle counters (shared across workers)
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": config("CACHE_DIR", default=str(BASE_DIR / ".cache")),
+    }
+}
 
 
 # Django REST Framework
@@ -235,6 +241,7 @@ REST_FRAMEWORK = {
         # rather than IP. Generous: a full backfill is many sequential pages.
         "export_verified_winners": "60/min",
     },
+    "NUM_PROXIES": 1,
 }
 
 # --- Security headers -------------------------------------------------

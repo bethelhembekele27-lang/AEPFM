@@ -315,9 +315,10 @@ class LoginSerializer(serializers.Serializer):
         if not user:
             raise serializers.ValidationError("Invalid username or password.")
 
-        # Ensure StaffProfile exists
-        if not hasattr(user, 'profile'):
-            raise serializers.ValidationError("User does not have a staff profile.")
+        # Ensure StaffProfile exists and is active
+        profile = getattr(user, 'profile', None)
+        if profile is None or not profile.isActive:
+            raise serializers.ValidationError("Invalid username or password.")
 
         data['user'] = user
         return data

@@ -4,10 +4,11 @@ from django.utils import timezone
 from django.http import FileResponse
 from rest_framework import viewsets, generics, status
 from rest_framework.decorators import action
-from rest_framework.response import Response    
+from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.throttling import ScopedRateThrottle
 from invoices.pagination import StandardPagination
 from io import BytesIO
 from decimal import Decimal
@@ -518,6 +519,8 @@ class LoginView(APIView):
     Returns: {token, username, role}
     """
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'login'
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
@@ -530,6 +533,8 @@ class LoginView(APIView):
 class GoogleLoginView(APIView):
     """POST /api/auth/google/ {id_token} -> {token, username, role}"""
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'login'
 
     def post(self, request):
         if not settings.GOOGLE_CLIENT_ID:
