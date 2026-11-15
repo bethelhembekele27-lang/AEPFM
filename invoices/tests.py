@@ -1,8 +1,10 @@
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.utils import timezone
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from unittest.mock import patch, MagicMock
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APITestCase
 from rest_framework.authtoken.models import Token
 
 # Tests only — never settings.py, so production password hashing is untouched.
@@ -14,7 +16,7 @@ FAST_PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
 
 from invoices.models import (
     Role, StaffProfile, Winner, Invoice, InvoiceLot, AuditLog, Payment,
-    VerifyEtCheck, VerifyEtAutomationSettings,
+    VerifyEtCheck, VerifyEtAutomationSettings, ImportBatch,
 )
 from django.core.files.uploadedfile import SimpleUploadedFile
 
@@ -715,3 +717,91 @@ class ExportVerifiedWinnersTests(TestCase):
             hashlib.sha256(self.raw_key.encode()).hexdigest(),
             self.key.hashedKey,
         )
+
+
+@override_settings(PASSWORD_HASHERS=FAST_PASSWORD_HASHERS)
+class InvoiceListQueryCountTest(APITestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = make_user('query_admin', 'Administrator', [
+            'view_invoices', 'edit_invoice', 'generate_invoice', 'change_status_generic',
+            'verify_payment', 'import_batches', 'view_dashboard', 'view_reports',
+            'view_audit', 'manage_call_center', 'view_call_center_dashboard',
+            'manage_users', 'manager_verify_receipt', 'send_sms', 'delete_records',
+            'extend_due_date', 'upload_payment_proof',
+        ])
+        token, _ = Token.objects.get_or_create(user=self.admin)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
+
+    def _make_invoice_with_lots_and_reviewed_payment(self):
+        batch = ImportBatch.objects.create(
+            fileName='test.xlsx',
+            companyName='Test Company',
+            auctionDate='2026-01-01',
+            status='confirmed',
+            totalRecords=2,
+            validRecords=2,
+            invalidRecords=0,
+            importedBy=self.admin,
+        )
+        winner = Winner.objects.create(
+            bidderName='Test Bidder',
+            winnerPhone='251911000000',
+            winningAmount=2000,
+            importBatch=batch,
+        )
+        invoice = Invoice.objects.create(
+            winner=winner,
+            importBatch=batch,
+            invoiceNumber=f'INV-QRY-{winner.id}',
+            invoiceDate='2026-01-01',
+            dueDate='2026-01-15',
+            status='pending_payment',
+        )
+        InvoiceLot.objects.create(
+            invoice=invoice,
+            lotNumber='L1',
+            auctionName='Test Auction',
+            winningAmount=1000,
+            feePercentage=5,
+        )
+        InvoiceLot.objects.create(
+            invoice=invoice,
+            lotNumber='L2',
+            auctionName='Test Auction',
+            winningAmount=1000,
+            feePercentage=5,
+        )
+        Payment.objects.create(
+            invoice=invoice,
+            amountPaid=100,
+            paymentMethod='bank_transfer',
+            paymentDate='2026-01-15',
+            submittedViaPublicLink=True,
+            verificationStatus='manager_approved',
+            managerVerifiedDate=timezone.now(),
+        )
+        return invoice
+
+    def _list_query_count(self):
+        # Use a large page size within limits to get consistent query counts
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.get('/api/invoices/?page_size=100')
+        self.assertEqual(response.status_code, 200)
+        return len(ctx)
+
+    def test_query_count_does_not_grow_with_rows(self):
+        # Create many invoices - each has 2 lots and 1 reviewed payment
+        # Without optimization, this would cause N+1 queries (2 per invoice)
+        # With optimization, query count should be bounded
+        for _ in range(15):
+            self._make_invoice_with_lots_and_reviewed_payment()
+
+        query_count = self._list_query_count()
+
+        # With 15 invoices, 2 lots each, and 1 payment each:
+        # Without optimization: ~1 base + 15*2 (lots) + 15*1 (payments) = 46+ queries
+        # With optimization: ~4-6 queries (select_related + prefetch_related)
+        # We'll verify it's bounded at a reasonable number
+        self.assertLessEqual(query_count, 15,
+                             f"Query count {query_count} is too high - suggests N+1 query issue")

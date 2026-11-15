@@ -18,6 +18,7 @@ from rest_framework.views import APIView
 from invoices.models import ImportBatch, Winner, Invoice, InvoiceLot, FeeConfig
 from invoices.serializers import ImportBatchSerializer, InvoiceListSerializer
 from invoices.permissions import has_permission
+from invoices.services.invoice_queries import with_list_relations
 
 from invoices.pagination import StandardPagination
 
@@ -510,7 +511,7 @@ class ImportBatchViewSet(mixins.DestroyModelMixin, viewsets.ReadOnlyModelViewSet
     @action(detail=True, methods=['get'])
     def invoices(self, request, pk=None):
         batch = self.get_object()
-        qs = Invoice.objects.select_related('winner').filter(importBatch=batch)
+        qs = with_list_relations(Invoice.objects.filter(importBatch=batch))
         page = self.paginate_queryset(qs)
         serializer = InvoiceListSerializer(page if page is not None else qs, many=True)
         if page is not None:

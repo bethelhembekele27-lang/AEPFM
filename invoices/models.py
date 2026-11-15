@@ -213,6 +213,9 @@ class Invoice(models.Model):
 
     @property
     def totalAmount(self):
+        # List views prefetch 'lots'; add them up in Python to avoid one SUM query per invoice.
+        if 'lots' in getattr(self, '_prefetched_objects_cache', {}):
+            return sum((lot.lotFee for lot in self.lots.all()), Decimal('0.00'))
         return self.lots.aggregate(total=Sum('lotFee'))['total'] or Decimal('0.00')
 
     writeOffReason = models.TextField(

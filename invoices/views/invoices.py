@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from invoices.audit import log_audit
 from invoices.services.pdf_rendering import load_invoice_images, render_invoice_html
+from invoices.services.invoice_queries import with_list_relations
 import base64
 import os
 from django.conf import settings
@@ -65,6 +66,8 @@ class InvoiceViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = Invoice.objects.select_related('winner').order_by('-createdAt')
+        if self.action == 'list':
+            qs = with_list_relations(qs)
         p = self.request.query_params
 
         if p.get('status'):

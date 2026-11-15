@@ -179,6 +179,9 @@ class InvoiceListSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSerialize
         ]
 
     def _latest_reviewed_payment(self, obj):
+        cached = getattr(obj, 'reviewed_payments', None)
+        if cached is not None:  # loaded once by with_list_relations
+            return cached[0] if cached else None
         return obj.payments.filter(
             submittedViaPublicLink=True,
             verificationStatus__in=['manager_approved', 'manager_rejected'],
