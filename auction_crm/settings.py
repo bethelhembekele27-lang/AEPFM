@@ -18,6 +18,15 @@ if not SECRET_KEY:
 # tracker. The tradeoff is that a report won't show the request body, which
 # is the correct trade for this data.
 SENTRY_DSN = config("SENTRY_DSN", default="")
+
+def _drop_noise(event, hint):
+    exc = (hint.get("exc_info") or (None,))[0]
+    if exc is not None and exc.__name__ == "DisallowedHost":
+        return None
+    if event.get("logger") == "django.security.DisallowedHost":
+        return None
+    return event
+
 if SENTRY_DSN:
     import sentry_sdk
     from sentry_sdk.integrations.django import DjangoIntegration
@@ -26,6 +35,7 @@ if SENTRY_DSN:
         integrations=[DjangoIntegration()],
         traces_sample_rate=0.1,
         send_default_pii=False,
+        before_send=_drop_noise,
     )
 
 ALLOWED_HOSTS = config(
