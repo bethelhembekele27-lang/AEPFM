@@ -4,6 +4,7 @@ import { LOCKED_STATUSES, money } from "../data";
 import { apiCall, API_BASE } from "../api";
 import Stamp from "./Stamp";
 import GeneratePdfModal from "./GeneratePdfModal";
+import ReceiptUploader from "./ReceiptUploader";
 
 const DOC_TYPES = [
   { v: "bank_slip", l: "Bank Slip" },
@@ -44,34 +45,12 @@ export default function InvoiceDetailModal({ invoiceId, role, token, privileges,
   const canEdit = (privileges || []).includes("edit_invoice");
 
   const queryClient = useQueryClient();
-  const [receiptFiles, setReceiptFiles] = useState([]);
-  const [receiptUploading, setReceiptUploading] = useState(false);
 
-  async function handleReceiptUpload() {
-    if (receiptFiles.length === 0) return;
-    setReceiptUploading(true);
-    const formData = new FormData();
-    receiptFiles.forEach((f) => formData.append("receiptFiles", f));
-    try {
-      const res = await apiCall(`/api/invoices/${invoiceId}/receipt/`, {
-        method: "POST",
-        headers: token ? { Authorization: `Token ${token}` } : {},
-        body: formData,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) { window.alert(data.error || "Receipt upload failed."); return; }
-      setReceiptFiles([]);
-      window.alert("Receipt uploaded. It is now waiting in Receipt verification.");
-      queryClient.invalidateQueries({ queryKey: ["receipts"] });
-      queryClient.invalidateQueries({ queryKey: ["receipt-counts"] });
-      queryClient.invalidateQueries({ queryKey: ["invoices-all"] });
-      await fetchInvoice();
-    } catch (err) {
-      window.alert("Network error uploading receipt.");
-      console.error(err);
-    } finally {
-      setReceiptUploading(false);
-    }
+  function afterReceiptUpload() {
+    queryClient.invalidateQueries({ queryKey: ["receipts"] });
+    queryClient.invalidateQueries({ queryKey: ["receipt-counts"] });
+    queryClient.invalidateQueries({ queryKey: ["invoices-all"] });
+    fetchInvoice();
   }
 
   useEffect(() => {
@@ -306,14 +285,7 @@ export default function InvoiceDetailModal({ invoiceId, role, token, privileges,
           {canUpload && !locked && (
             <>
               <div className="section-label">Upload payment receipt</div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
-                <input type="file" multiple accept="image/*,application/pdf"
-                  onChange={(e) => setReceiptFiles(Array.from(e.target.files || []).slice(0, 3))} style={{ maxWidth: 260 }} />
-                <button className="btn btn-sm btn-brass" onClick={handleReceiptUpload}
-                  disabled={receiptFiles.length === 0 || receiptUploading}>
-                  {receiptUploading ? "Uploading..." : "Upload receipt for review"}
-                </button>
-              </div>
+              <ReceiptUploader invoiceId={invoiceId} token={token} onUploaded={afterReceiptUpload} />
             </>
           )}
           <div className="section-label">Attachments</div>

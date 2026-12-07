@@ -36,6 +36,7 @@ BUILT_IN_ROLE_DEFAULTS = {
     'Auction Manager': [
         'view_invoices', 'edit_invoice', 'generate_invoice', 'import_batches',
         'view_dashboard', 'view_reports', 'view_audit', 'manager_verify_receipt', 'send_sms',
+        'upload_payment_proof',
     ],
     'Finance Manager': [
         'view_invoices', 'edit_invoice', 'generate_invoice', 'change_status_generic', 'verify_payment',
