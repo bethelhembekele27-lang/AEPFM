@@ -237,6 +237,8 @@ export default function ManagerReview({ privileges, token }) {
     return Promise.all([
       queryClient.invalidateQueries({ queryKey: ["receipts"] }),
       queryClient.invalidateQueries({ queryKey: ["receipt-counts"] }),
+      queryClient.invalidateQueries({ queryKey: ["invoices-ops"] }),
+      queryClient.invalidateQueries({ queryKey: ["invoices-all"] }),
     ]);
   }
   useEffect(() => {

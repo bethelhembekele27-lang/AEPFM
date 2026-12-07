@@ -50,6 +50,7 @@ export default function InvoiceDetailModal({ invoiceId, role, token, privileges,
     queryClient.invalidateQueries({ queryKey: ["receipts"] });
     queryClient.invalidateQueries({ queryKey: ["receipt-counts"] });
     queryClient.invalidateQueries({ queryKey: ["invoices-all"] });
+    queryClient.invalidateQueries({ queryKey: ["invoices-ops"] });
     fetchInvoice();
   }
 

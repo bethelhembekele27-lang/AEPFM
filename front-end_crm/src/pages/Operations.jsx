@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { LOCKED_STATUSES, searchFieldDefs, money } from "../data";
 import { ActionBtn } from "../components/ActionButton";
 import StatusCell from "../components/StatusCell";
@@ -7,6 +8,20 @@ import { apiCall, API_BASE } from "../api";
 import DueDateCell from "../components/DueDateCell";
 import SendSmsBulkModal from "../components/SendSmsBulkModal";
 import NewWinnerModal from "../components/NewWinnerModal";
+
+async function fetchInvoicePage(page, token) {
+  const response = await apiCall(`/api/invoices/?page=${page}`, {
+    method: 'GET',
+    headers: token ? { Authorization: `Token ${token}` } : {},
+  });
+  if (!response.ok) {
+    // fell past the last page: signal the component to step back
+    if (response.status === 404 && page > 1) return { pastEnd: true, invoices: [], hasNext: false };
+    throw new Error(`Failed to load invoices: ${response.status}`);
+  }
+  const data = await response.json();
+  return { pastEnd: false, invoices: data.results || data, hasNext: Boolean(data.next) };
+}
 
 function StatusChip({ color, icon, label }) {
   const icons = {
@@ -30,10 +45,7 @@ export default function Operations({ role, token, onOpenDetail, privileges }) {
   const [searchField, setSearchField] = useState("bidderName");
   const [searchValue, setSearchValue] = useState("");
   const [searchValueTo, setSearchValueTo] = useState("");
-  const [filtered, setFiltered] = useState(null);
   const [selected, setSelected] = useState([]);
-  const [invoices, setInvoices] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showGenerateModal, setShowGenerateModal] = useState(false);
   const [showSmsBulkModal, setShowSmsBulkModal] = useState(false);
@@ -41,58 +53,53 @@ export default function Operations({ role, token, onOpenDetail, privileges }) {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(20);
 
+  const [filterFn, setFilterFn] = useState(null);
+  const queryClient = useQueryClient();
+
+  const invoicesQuery = useQuery({
+    queryKey: ["invoices-ops", token, currentPage],
+    queryFn: () => fetchInvoicePage(currentPage, token),
+    staleTime: 0,                       // show cached rows instantly, always refresh in background
+    placeholderData: keepPreviousData,  // paging doesn't flash a loading screen
+  });
+  const invoices = invoicesQuery.data?.invoices ?? [];
+  const hasNext = invoicesQuery.data?.hasNext ?? false;
+  const loading = invoicesQuery.isLoading;
+
   useEffect(() => {
-    fetchInvoices();
-  }, [currentPage, token]);
- 
-  const [hasNext, setHasNext] = useState(false);
+    if (invoicesQuery.data?.pastEnd) setCurrentPage((p) => Math.max(1, p - 1));
+  }, [invoicesQuery.data]);
 
-async function fetchInvoices() {
-  try {
-    setLoading(true);
-    const response = await apiCall(`/api/invoices/?page=${currentPage}`, {
-      method: 'GET',
-      headers: token ? { Authorization: `Token ${token}` } : {},
+  // warm the next page so "Next" is instant
+  useEffect(() => {
+    if (!hasNext) return;
+    queryClient.prefetchQuery({
+      queryKey: ["invoices-ops", token, currentPage + 1],
+      queryFn: () => fetchInvoicePage(currentPage + 1, token),
     });
+  }, [hasNext, currentPage, token]);
 
-    if (!response.ok) {
-      if (response.status === 404 && currentPage > 1) {
-        // fell past the last page — step back instead of erroring
-        setCurrentPage((p) => Math.max(1, p - 1));
-        return;
-      }
-      setError(`Failed to load invoices: ${response.status}`);
-      return;
-    }
-
-    const data = await response.json();
-    const invoiceList = data.results || data;
-    setInvoices(invoiceList);
-    setHasNext(Boolean(data.next));
-    setError("");
-  } catch (err) {
-    setError('Network error loading invoices');
-    console.error(err);
-  } finally {
-    setLoading(false);
+  // Same name as before, so every existing `await fetchInvoices()` call keeps working.
+  function fetchInvoices() {
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["invoices-ops"] }),
+      queryClient.invalidateQueries({ queryKey: ["invoices-all"] }),   // Queues page
+    ]);
   }
-}
 
-  const rows = filtered || invoices;
+  const rows = filterFn ? invoices.filter(filterFn) : invoices;
   const searchDef = searchFieldDefs[searchField];
   const canGeneratePdf = (privileges || []).includes("generate_invoice");
 
   function runSearch() {
     if (searchField === "daterange") {
-      let f = invoices;
-      if (searchValue) f = f.filter((inv) => inv.dueDate >= searchValue);
-      if (searchValueTo) f = f.filter((inv) => inv.dueDate <= searchValueTo);
-      setFiltered(f);
+      const from = searchValue, to = searchValueTo;
+      setFilterFn(() => (inv) => (!from || inv.dueDate >= from) && (!to || inv.dueDate <= to));
       return;
     }
     const val = searchValue.toLowerCase().trim();
-    if (!val) { setFiltered(null); return; }
-    setFiltered(invoices.filter((inv) => {
+    if (!val) { setFilterFn(null); return; }
+    setFilterFn(() => (inv) => {
       switch (searchField) {
         case "bidderName": return inv.bidderName.toLowerCase().includes(val);
         case "phoneNumber": return inv.winnerPhone.includes(val);
@@ -102,14 +109,14 @@ async function fetchInvoices() {
         case "status": return inv.status === val;
         default: return true;
       }
-    }));
+    });
   }
 
   function clearSearch() {
     setSearchField("bidderName");
     setSearchValue("");
     setSearchValueTo("");
-    setFiltered(null);
+    setFilterFn(null);
   }
 
   function toggleRow(invId) {
@@ -325,10 +332,18 @@ function exportRecords() {
 }
 
   if (loading) return <div style={{ padding: 20 }}>Loading invoices...</div>;
-  if (error) return <div style={{ padding: 20, color: 'red' }}>{error}</div>;
+  if (invoicesQuery.error && !invoicesQuery.data) {
+    return <div style={{ padding: 20, color: 'red' }}>{invoicesQuery.error.message}</div>;
+  }
 
   return (
     <div>
+      {error && (
+        <div role="alert" style={{ color: "var(--red)", marginBottom: 12, fontSize: 13, display: "flex", gap: 10, alignItems: "center" }}>
+          <span>{error}</span>
+          <button className="btn btn-sm btn-ghost" onClick={() => setError("")}>Dismiss</button>
+        </div>
+      )}
       <div className="filters">
         <select className="grow" value={searchField} onChange={(e) => { setSearchField(e.target.value); setSearchValue(""); setSearchValueTo(""); }}>
           <option value="bidderName">Bidder name</option>
