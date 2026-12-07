@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { LOCKED_STATUSES, money } from "../data";
 import { apiCall, API_BASE } from "../api";
 import Stamp from "./Stamp";
@@ -41,6 +42,37 @@ export default function InvoiceDetailModal({ invoiceId, role, token, privileges,
   const canUpload = (privileges || []).includes("upload_payment_proof");
   const canDelete = (privileges || []).includes("delete_records");
   const canEdit = (privileges || []).includes("edit_invoice");
+
+  const queryClient = useQueryClient();
+  const [receiptFiles, setReceiptFiles] = useState([]);
+  const [receiptUploading, setReceiptUploading] = useState(false);
+
+  async function handleReceiptUpload() {
+    if (receiptFiles.length === 0) return;
+    setReceiptUploading(true);
+    const formData = new FormData();
+    receiptFiles.forEach((f) => formData.append("receiptFiles", f));
+    try {
+      const res = await apiCall(`/api/invoices/${invoiceId}/receipt/`, {
+        method: "POST",
+        headers: token ? { Authorization: `Token ${token}` } : {},
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { window.alert(data.error || "Receipt upload failed."); return; }
+      setReceiptFiles([]);
+      window.alert("Receipt uploaded. It is now waiting in Receipt verification.");
+      queryClient.invalidateQueries({ queryKey: ["receipts"] });
+      queryClient.invalidateQueries({ queryKey: ["receipt-counts"] });
+      queryClient.invalidateQueries({ queryKey: ["invoices-all"] });
+      await fetchInvoice();
+    } catch (err) {
+      window.alert("Network error uploading receipt.");
+      console.error(err);
+    } finally {
+      setReceiptUploading(false);
+    }
+  }
 
   useEffect(() => {
     if (invoiceId) fetchInvoice();
@@ -271,6 +303,19 @@ export default function InvoiceDetailModal({ invoiceId, role, token, privileges,
             </table>
           </div>
 
+          {canUpload && !locked && (
+            <>
+              <div className="section-label">Upload payment receipt</div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
+                <input type="file" multiple accept="image/*,application/pdf"
+                  onChange={(e) => setReceiptFiles(Array.from(e.target.files || []).slice(0, 3))} style={{ maxWidth: 260 }} />
+                <button className="btn btn-sm btn-brass" onClick={handleReceiptUpload}
+                  disabled={receiptFiles.length === 0 || receiptUploading}>
+                  {receiptUploading ? "Uploading..." : "Upload receipt for review"}
+                </button>
+              </div>
+            </>
+          )}
           <div className="section-label">Attachments</div>
           <div className="attach-list" style={{ marginBottom: 12 }}>
             {attachments.length === 0 && <div className="locked-note" style={{ marginTop: 0 }}>No attachments yet.</div>}

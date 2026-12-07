@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { money } from "../data";
 import { apiCall, API_BASE } from "../api";
 
@@ -161,10 +162,6 @@ export default function ManagerReview({ privileges, token }) {
   const canDelete = (privileges || []).includes("delete_records");
 
   const [tab, setTab] = useState(restrictedView ? "manager_approved" : "pending_manager_review");
-  const [rows, setRows] = useState([]);
-  const [counts, setCounts] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [selected, setSelected] = useState([]);
   const [search, setSearch] = useState("");
   const [drawerRow, setDrawerRow] = useState(null);
@@ -206,38 +203,45 @@ export default function ManagerReview({ privileges, token }) {
     setDrawerRow(row);
   }
 
-  useEffect(() => { if (canAccess) { fetchRows(tab); fetchCounts(); } else setLoading(false); }, [tab]);
+  const queryClient = useQueryClient();
+  const authHeaders = token ? { Authorization: `Token ${token}` } : {};
 
-  useEffect(() => {
-    if (!canAccess || tab !== "pending_manager_review") return;
-    const t = setInterval(() => { fetchRows(tab, true); fetchCounts(); }, 10000);
-    return () => clearInterval(t);
-  }, [tab]);
-
-  async function fetchRows(status, silent = false) {
-    if (!silent) { setLoading(true); setError(""); }
-    try {
-      const res = await apiCall(`/api/receipts/?verificationStatus=${status}`, { headers: token ? { Authorization: `Token ${token}` } : {} });
+  const rowsQuery = useQuery({
+    queryKey: ["receipts", token, tab],
+    enabled: canAccess,
+    queryFn: async () => {
+      const res = await apiCall(`/api/receipts/?verificationStatus=${tab}`, { headers: authHeaders });
       const data = await res.json();
-      if (!res.ok) { if (!silent) setError(data.error || "Failed to load receipts"); return; }
-      setRows(data);
-      setDrawerRow((d) => (d ? (data.find((r) => r.id === d.id) || d) : d));
-    } catch (err) {
-      if (!silent) setError("Network error loading receipts");
-      console.error(err);
-    } finally { if (!silent) setLoading(false); }
-  }
+      if (!res.ok) throw new Error(data.error || "Failed to load receipts");
+      return data;
+    },
+    refetchInterval: tab === "pending_manager_review" ? 10000 : false,
+  });
+  const countsQuery = useQuery({
+    queryKey: ["receipt-counts", token],
+    enabled: canAccess,
+    queryFn: async () => {
+      const res = await apiCall("/api/receipts/counts/", { headers: authHeaders });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to load counts");
+      return data;
+    },
+    refetchInterval: 10000,
+  });
+  const rows = rowsQuery.data ?? [];
+  const counts = countsQuery.data ?? {};
+  const loading = rowsQuery.isLoading;
+  const error = rowsQuery.error ? rowsQuery.error.message : "";
 
-  async function fetchCounts() {
-    try {
-      const results = await Promise.all(TABS.map((t) =>
-        apiCall(`/api/receipts/?verificationStatus=${t.key}`, { headers: token ? { Authorization: `Token ${token}` } : {} }).then((r) => r.json())
-      ));
-      const next = {};
-      TABS.forEach((t, i) => { next[t.key] = results[i]?.length ?? 0; });
-      setCounts(next);
-    } catch (err) { console.error(err); }
+  function refresh() {
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["receipts"] }),
+      queryClient.invalidateQueries({ queryKey: ["receipt-counts"] }),
+    ]);
   }
+  useEffect(() => {
+    setDrawerRow((d) => (d ? (rows.find((r) => r.id === d.id) || d) : d));
+  }, [rowsQuery.data]);
 
   function switchTab(t) {
     if (restrictedView && t !== "manager_approved") return;
@@ -263,7 +267,7 @@ export default function ManagerReview({ privileges, token }) {
         }
       }
       setReviewing(null); setSelected([]); setDrawerRow(null);
-      await fetchRows(tab); await fetchCounts();
+      await refresh();
     } catch (err) {
       window.alert("Network error submitting review");
       console.error(err);
@@ -278,7 +282,7 @@ export default function ManagerReview({ privileges, token }) {
         await apiCall(`/api/payments/${id}/`, { method: "DELETE", headers: token ? { Authorization: `Token ${token}` } : {} });
       }
       setSelected([]); setDrawerRow(null);
-      await fetchRows(tab); await fetchCounts();
+      await refresh();
     } catch (err) {
       window.alert("Failed to delete one or more records");
       console.error(err);
@@ -295,7 +299,8 @@ export default function ManagerReview({ privileges, token }) {
       const data = await res.json();
       if (!res.ok) { window.alert(data.error || "Extraction failed"); return; }
       setDrawerRow((r) => ({ ...r, extraction: data }));
-      setRows((prev) => prev.map((r) => (r.id === paymentId ? { ...r, extraction: data } : r)));
+      queryClient.setQueryData(["receipts", token, tab], (prev) =>
+        (prev || []).map((r) => (r.id === paymentId ? { ...r, extraction: data } : r)));
     } catch (err) {
       window.alert("Network error during extraction");
       console.error(err);
@@ -529,11 +534,13 @@ export default function ManagerReview({ privileges, token }) {
                 token={token}
                 onUpdated={(data) => {
                   setDrawerRow((r) => ({ ...r, verifyEtCheck: data }));
-                  setRows((prev) => prev.map((r) => (r.id === drawerRow.id ? { ...r, verifyEtCheck: data } : r)));
+                  queryClient.setQueryData(["receipts", token, tab], (prev) =>
+                    (prev || []).map((r) => (r.id === drawerRow.id ? { ...r, verifyEtCheck: data } : r)));
                 }}
                 onPaymentRefreshed={(p) => {
                   setDrawerRow(p);
-                  setRows((prev) => prev.map((r) => (r.id === p.id ? p : r)));
+                  queryClient.setQueryData(["receipts", token, tab], (prev) =>
+                    (prev || []).map((r) => (r.id === p.id ? p : r)));
                 }}
               />
             </div>
@@ -672,11 +679,13 @@ export default function ManagerReview({ privileges, token }) {
                 payment={verifyModalRow}
                 token={token}
                 onUpdated={(data) => {
-                  setRows((prev) => prev.map((r) => (r.id === verifyModalRow.id ? { ...r, verifyEtCheck: data } : r)));
+                  queryClient.setQueryData(["receipts", token, tab], (prev) =>
+                    (prev || []).map((r) => (r.id === verifyModalRow.id ? { ...r, verifyEtCheck: data } : r)));
                 }}
                 onPaymentRefreshed={(p) => {
                   setVerifyModalRow(p);
-                  setRows((prev) => prev.map((r) => (r.id === p.id ? p : r)));
+                  queryClient.setQueryData(["receipts", token, tab], (prev) =>
+                    (prev || []).map((r) => (r.id === p.id ? p : r)));
                 }}
               />
             </div>

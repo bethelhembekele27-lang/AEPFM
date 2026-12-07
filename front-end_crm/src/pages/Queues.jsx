@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { money } from "../data";
 import Stamp from "../components/Stamp";
 import { apiCall } from "../api";
@@ -16,38 +17,20 @@ const queueDefs = [
 ];
 
 export default function Queues({ role, token, privileges }) {
-  const [invoices, setInvoices] = useState([]);
   const [active, setActive] = useState("pending");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
   const canView = (privileges || []).includes("view_invoices");
 
-  useEffect(() => {
-    if (canView) fetchInvoices();
-    else setLoading(false);
-  }, [token]);
-
-  async function fetchInvoices() {
-    try {
-      const response = await apiCall('/api/invoices/', {
-        method: 'GET',
-        headers: token ? { Authorization: `Token ${token}` } : {},
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        setInvoices(data.results || data);
-      } else {
-        setError('Failed to load invoices');
-      }
-    } catch (err) {
-      setError('Network error');
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const { data, isLoading, error: queryError } = useQuery({
+    queryKey: ["invoices-all", token],
+    enabled: canView,
+    queryFn: async () => {
+      const res = await apiCall("/api/invoices/", { headers: token ? { Authorization: `Token ${token}` } : {} });
+      if (!res.ok) throw new Error("Failed to load invoices");
+      const body = await res.json();
+      return body.results || body;
+    },
+  });
+  const invoices = data ?? [];
 
   if (!canView) {
     return (
@@ -58,8 +41,8 @@ export default function Queues({ role, token, privileges }) {
     );
   }
 
-  if (loading) return <div style={{ padding: 20 }}>Loading queues...</div>;
-  if (error) return <div style={{ padding: 20, color: 'red' }}>{error}</div>;
+  if (canView && isLoading) return <div style={{ padding: 20 }}>Loading queues...</div>;
+  if (queryError) return <div style={{ padding: 20, color: 'red' }}>{queryError.message}</div>;
 
   const activeDef = queueDefs.find((q) => q.key === active);
   const rows = invoices

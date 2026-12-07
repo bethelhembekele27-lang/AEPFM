@@ -16,6 +16,11 @@ import CallCenter from "./pages/CallCenter";
 import Employees from "./pages/Employees";
 import SendSms from "./pages/SendSms";
 import ManagerReview from "./pages/ManagerReview";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: 1 } },
+});
 
 export default function App() {
   const [page, setPage] = useState("dashboard");
@@ -82,6 +87,7 @@ useEffect(() => {
   const [smsInvoiceId, setSmsInvoiceId] = useState(null);
 
   const handleLogout = useCallback(() => {
+    queryClient.clear();
     sessionStorage.removeItem("authToken");
     localStorage.removeItem("authToken");
     localStorage.removeItem("authUser");
@@ -139,6 +145,7 @@ useEffect(() => {
   }
 
   return (
+    <QueryClientProvider client={queryClient}>
     <div className="app" data-theme={theme}>
       <Header
         page={page}
@@ -198,5 +205,6 @@ useEffect(() => {
         />
       )}
     </div>
+    </QueryClientProvider>
   );
 }
