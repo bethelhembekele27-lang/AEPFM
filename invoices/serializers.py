@@ -183,7 +183,6 @@ class InvoiceListSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSerialize
         if cached is not None:  # loaded once by with_list_relations
             return cached[0] if cached else None
         return obj.payments.filter(
-            submittedViaPublicLink=True,
             verificationStatus__in=['manager_approved', 'manager_rejected'],
         ).order_by('-managerVerifiedDate').first()
 
@@ -481,6 +480,7 @@ class ManagerPaymentSerializer(PaymentSerializer):
     bidderName = serializers.CharField(source='invoice.winner.bidderName', read_only=True)
     winnerPhone = serializers.CharField(source='invoice.winner.winnerPhone', read_only=True)
     managerVerifiedBy = serializers.SerializerMethodField()
+    uploadedBy = serializers.SerializerMethodField()
 
     class Meta(PaymentSerializer.Meta):
         fields = PaymentSerializer.Meta.fields + [
@@ -501,6 +501,7 @@ class ManagerPaymentSerializer(PaymentSerializer):
             'verifyEtCheck',
             'autoReviewed',
             'autoProcessNote',
+            'uploadedBy',
         ]
 
     extraction = serializers.SerializerMethodField()
@@ -539,3 +540,6 @@ class ManagerPaymentSerializer(PaymentSerializer):
 
     def get_managerVerifiedBy(self, obj):
         return user_display_name(obj.managerVerifiedBy)
+
+    def get_uploadedBy(self, obj):
+        return user_display_name(obj.uploadedBy)

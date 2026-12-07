@@ -12,7 +12,6 @@ def with_list_relations(qs):
         Prefetch(
             'payments',
             queryset=Payment.objects.filter(
-                submittedViaPublicLink=True,
                 verificationStatus__in=REVIEWED_STATUSES,
             ).order_by('-managerVerifiedDate'),
             to_attr='reviewed_payments',

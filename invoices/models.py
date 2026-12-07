@@ -333,6 +333,11 @@ class Payment(models.Model):
     )
     amountDiscrepancyAmount = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
     autoProcessNote = models.TextField(blank=True, default='')
+    uploadedBy = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='uploaded_receipts',
+        help_text="Staff member who uploaded this receipt. Empty for bidder uploads via the public link.",
+    )
 
     def __str__(self):
         return f"{self.amountPaid} on {self.invoice.invoiceNumber}"

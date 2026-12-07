@@ -8,7 +8,7 @@ from invoices.views.invoices import (
     VerifyEtAutomationSettingsView,
 )
 from invoices.views.export import VerifiedWinnersExportView
-from invoices.views.receipts import PendingReceiptsView, ReceiptReviewView, ReceiptExtractView, VerifyEtCheckView, VerifyEtRefreshView, ReceiptReprocessView
+from invoices.views.receipts import PendingReceiptsView, ReceiptReviewView, ReceiptExtractView, VerifyEtCheckView, VerifyEtRefreshView, ReceiptReprocessView, ReceiptCountsView, StaffReceiptUploadView
 
 from invoices.views.imports import (
     ImportBatchViewSet, ImportBatchPreviewView, ImportBatchConfirmView,
@@ -45,5 +45,7 @@ urlpatterns = [
     path('receipts/<int:payment_id>/reprocess/', ReceiptReprocessView.as_view(), name='receipt-reprocess'),
 
     path('export/v1/verified-winners/', VerifiedWinnersExportView.as_view(), name='export-verified-winners'),
+    path('receipts/counts/', ReceiptCountsView.as_view(), name='receipts-counts'),
+    path('invoices/<int:invoice_id>/receipt/', StaffReceiptUploadView.as_view(), name='staff-receipt-upload'),
     path('', include(router.urls)),
 ]

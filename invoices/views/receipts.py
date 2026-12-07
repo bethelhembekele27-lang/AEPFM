@@ -8,12 +8,16 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status as http_status
 from rest_framework.throttling import UserRateThrottle
 
-from invoices.models import Payment, VerifyEtCheck
+from django.db.models import Count
+from django.shortcuts import get_object_or_404
+from rest_framework.parsers import MultiPartParser, FormParser
+from invoices.models import Payment, VerifyEtCheck, Invoice, PaymentReceiptFile
+from invoices.services.payment_amounts import refresh_discrepancy, amount_due
+from invoices.services.verify_et_automation import persist_check, dispatch_receipt_processing
 from invoices.permissions import has_permission
 from invoices.audit import log_audit
 from invoices.services.sms import send_sms, normalize_phone, public_link
-from invoices.services.payment_amounts import refresh_discrepancy
-from invoices.services.verify_et_automation import persist_check
+
 from invoices.services.sms import build_rejection_message
 
 logger = logging.getLogger(__name__)
@@ -25,6 +29,9 @@ class VerifyEtCheckThrottle(UserRateThrottle):
 
 class VerifyEtRefreshThrottle(UserRateThrottle):
     scope = 'verify_et_refresh'
+
+
+REVIEW_STATUSES = ('pending_manager_review', 'manager_approved', 'manager_rejected')
 
 
 class PendingReceiptsView(APIView):
@@ -49,11 +56,15 @@ class PendingReceiptsView(APIView):
         # the tabs in ManagerReview.jsx.
         if not can_manage and can_view_approved:
             status_filter = 'manager_approved'
+        if status_filter not in REVIEW_STATUSES:
+            return Response({'error': 'Invalid verificationStatus.'}, status=http_status.HTTP_400_BAD_REQUEST)
 
         qs = (
             Payment.objects
-            .filter(verificationStatus=status_filter, submittedViaPublicLink=True)
-            .select_related('invoice', 'invoice__winner')
+            .filter(verificationStatus=status_filter)
+            .select_related('invoice', 'invoice__winner', 'extraction', 'verifyEtCheck',
+                            'verifiedBy', 'managerVerifiedBy', 'uploadedBy')
+            .prefetch_related('receipt_files')
             .order_by('-uploadedAt')
         )
 
@@ -89,6 +100,12 @@ class ReceiptReviewView(APIView):
             return Response(
                 {'error': 'This receipt has already been reviewed.'},
                 status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        if payment.uploadedBy_id and payment.uploadedBy_id == request.user.id:
+            return Response(
+                {'error': 'You uploaded this receipt, so someone else must approve or reject it.'},
+                status=http_status.HTTP_403_FORBIDDEN,
             )
 
         decision = request.data.get('decision')
@@ -309,3 +326,77 @@ class ReceiptReprocessView(APIView):
         payment = Payment.objects.select_related('invoice', 'invoice__winner').get(pk=payment_id)
         from invoices.serializers import ManagerPaymentSerializer
         return Response(ManagerPaymentSerializer(payment, context={'request': request}).data)
+
+
+class ReceiptCountsView(APIView):
+    """GET /api/receipts/counts/ -> {pending_manager_review, manager_approved, manager_rejected}"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        can_manage = has_permission(request.user, 'manager_verify_receipt')
+        can_view_approved = has_permission(request.user, 'verify_payment')
+        if not (can_manage or can_view_approved):
+            return Response({'error': 'Permission denied'}, status=http_status.HTTP_403_FORBIDDEN)
+        counts = {s: 0 for s in REVIEW_STATUSES}
+        rows = (Payment.objects.filter(verificationStatus__in=REVIEW_STATUSES)
+                .values('verificationStatus').annotate(n=Count('id')))
+        for r in rows:
+            counts[r['verificationStatus']] = r['n']
+        if not can_manage:   # finance-only users only ever see approved
+            counts = {'pending_manager_review': 0, 'manager_approved': counts['manager_approved'], 'manager_rejected': 0}
+        return Response(counts)
+
+
+class StaffReceiptUploadView(APIView):
+    """
+    POST /api/invoices/<invoice_id>/receipt/   (multipart, field 'receiptFiles', max 3)
+    Staff with upload_payment_proof upload a receipt on a bidder's behalf. Same
+    validation and Gemini/Verify.ET processing as the public link; the payment
+    lands in 'pending_manager_review' and the uploader cannot approve it.
+    """
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, invoice_id):
+        if not has_permission(request.user, 'upload_payment_proof'):
+            return Response({'error': 'Permission denied'}, status=http_status.HTTP_403_FORBIDDEN)
+        from invoices.views.public import _validate_receipt_file, MAX_RECEIPT_FILES, ERROR_CODES
+
+        invoice = get_object_or_404(Invoice, pk=invoice_id)
+        if invoice.status in ('paid', 'cancelled', 'waived'):
+            return Response({'error': 'This invoice is already closed and cannot accept a new receipt.',
+                             'code': 'invoice_closed'}, status=400)
+        files = request.FILES.getlist('receiptFiles')
+        if not files:
+            return Response({'error': 'Attach at least one receipt file.', 'code': 'file_required'}, status=400)
+        if len(files) > MAX_RECEIPT_FILES:
+            return Response({'error': 'At most 3 files.', 'code': 'too_many_files'}, status=400)
+        for f in files:
+            err = _validate_receipt_file(f)
+            if err:
+                return Response({'error': err, 'code': ERROR_CODES.get(err, 'file_not_valid')}, status=400)
+
+        with transaction.atomic():
+            payment = Payment.objects.create(
+                invoice=invoice,
+                amountPaid=amount_due(invoice),          # placeholder, real amount comes from Verify.ET
+                paymentMethod='bank_transfer',
+                paymentDate=timezone.localdate(),
+                receiptFile=files[0],
+                submittedViaPublicLink=False,
+                verificationStatus='pending_manager_review',
+                paymentStatus='pending',
+                uploadedBy=request.user,
+            )
+            for extra in files[1:]:
+                PaymentReceiptFile.objects.create(payment=payment, file=extra)
+            previous = invoice.status
+            if invoice.status in ('invoice_generated', 'pending_payment'):
+                invoice.status = 'payment_submitted'
+                invoice.save(update_fields=['status', 'updatedAt'])
+            log_audit(invoice, 'Receipt uploaded by staff', request.user, previous, invoice.status,
+                      reason='Staff uploaded a payment receipt on the bidder\'s behalf.',
+                      action_type='upload_payment')
+
+        dispatch_receipt_processing(payment)
+        return Response({'success': True, 'paymentId': payment.id}, status=201)
