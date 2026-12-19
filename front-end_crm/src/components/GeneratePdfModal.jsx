@@ -48,6 +48,9 @@ function SingleInvoiceForm({ invoice, onConfirm, onClose }) {
   const [amountWords, setAmountWords] = useState("");
   const [feeWords, setFeeWords] = useState("");
   const [auctionRefNumber, setAuctionRefNumber] = useState("");
+  const [company, setCompany] = useState(invoice.auctionCompany || "");
+  const [batchName, setBatchName] = useState(invoice.batchName || "");
+  const [productNames, setProductNames] = useState(invoice.productNames || "");
   const [officeAddress, setOfficeAddress] = useState("");
   const [savingAddress, setSavingAddress] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -81,13 +84,13 @@ function SingleInvoiceForm({ invoice, onConfirm, onClose }) {
   useEffect(() => {
     if (!p1Touched) {
       setParagraph1(buildParagraph1({
-        company: invoice.auctionCompany || "", batchName: invoice.batchName || "",
-        auctionRefNumber, lotNumbers, productNames: invoice.productNames || "",
+        company, batchName,
+        auctionRefNumber, lotNumbers, productNames,
         totalAmount, amountWords, pct, feeAmount, feeWords,
         vatRate, whtRate, isCompany, payable,
       }));
     }
-  }, [invoice.auctionCompany, invoice.batchName, invoice.productNames, auctionRefNumber, lotNumbers,
+  }, [company, batchName, productNames, auctionRefNumber, lotNumbers,
       totalAmount, amountWords, pct, feeAmount, feeWords, vatRate, whtRate, isCompany, payable, p1Touched]);
 
   useEffect(() => {
@@ -186,6 +189,19 @@ function SingleInvoiceForm({ invoice, onConfirm, onClose }) {
         <div className="field">
           <div className="fl">Auction Reference Number (ጨረታ ቁጥር)</div>
           <input type="text" value={auctionRefNumber} onChange={(e) => setAuctionRefNumber(e.target.value)} placeholder="e.g. EEP/DS/05/2018" />
+        </div>
+
+        <div className="field">
+          <div className="fl">Auctioning company (የ…)</div>
+          <input type="text" value={company} onChange={(e) => setCompany(e.target.value)} />
+        </div>
+        <div className="field">
+          <div className="fl">Batch name (በ…)</div>
+          <input type="text" value={batchName} onChange={(e) => setBatchName(e.target.value)} />
+        </div>
+        <div className="field">
+          <div className="fl">Product name</div>
+          <input type="text" value={productNames} onChange={(e) => setProductNames(e.target.value)} />
         </div>
       </div>
 

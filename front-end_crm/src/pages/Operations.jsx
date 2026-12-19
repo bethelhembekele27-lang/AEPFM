@@ -379,7 +379,11 @@ function exportRecords() {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button className="btn btn-primary" onClick={() => setShowNewWinner(true)}>New winner</button>
           <button className="btn btn-ghost" onClick={exportRecords}>Export records</button>
-          <select value={docFilter} onChange={(e) => { setDocFilter(e.target.value); setCurrentPage(1); setSelected([]); }}>
+          <select
+            value={docFilter}
+            onChange={(e) => { setDocFilter(e.target.value); setCurrentPage(1); setSelected([]); }}
+            style={{ padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 6, fontSize: 13, fontFamily: "'Inter'", background: "var(--panel)", color: "var(--text)", cursor: "pointer" }}
+          >
             <option value="">Voucher / receipt: all</option>
             <option value="issued">Issued</option>
             <option value="missing">Not issued</option>
