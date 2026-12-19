@@ -547,7 +547,7 @@ class EndToEndInvoiceLifecycleTests(TestCase):
     def _verify_result(self, invoice, **over):
         result = {
             'bank': 'cbe', 'requestId': 'e2e-req', 'processingStatus': 'completed',
-            'verified': True, 'amount': str(invoice.totalAmount), 'currency': 'ETB',
+            'verified': True, 'amount': str(invoice.payableAmount), 'currency': 'ETB',
             'senderName': 'E2E Tester', 'receiverName': 'Auction Ethiopia',
             'receiverAccount': '1000547266289', 'settlementMatched': True,
             'rawResponse': {}, 'errorMessage': '',
@@ -805,3 +805,15 @@ class InvoiceListQueryCountTest(APITestCase):
         # We'll verify it's bounded at a reasonable number
         self.assertLessEqual(query_count, 15,
                              f"Query count {query_count} is too high - suggests N+1 query issue")
+
+from decimal import Decimal
+from django.test import SimpleTestCase
+from invoices.services.tax import tax_on
+
+
+class TaxMathTest(SimpleTestCase):
+    def test_vat_and_withholding(self):
+        self.assertEqual(tax_on(Decimal('1520.00'), Decimal('15')), Decimal('228.00'))
+        self.assertEqual(tax_on(Decimal('1520.00'), Decimal('3')), Decimal('45.60'))
+        self.assertEqual(tax_on(Decimal('0.05'), Decimal('15')), Decimal('0.01'))   # 0.0075 rounds half up
+        self.assertEqual(tax_on(None, Decimal('15')), Decimal('0.00'))

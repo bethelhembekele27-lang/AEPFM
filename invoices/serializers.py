@@ -71,7 +71,7 @@ class FeeConfigSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = FeeConfig
-        fields = ['percentage', 'configuredBy', 'configuredAt']
+        fields = ['percentage', 'vatPercentage', 'withholdingPercentage', 'configuredBy', 'configuredAt']
 
     def get_configuredBy(self, obj):
         return user_display_name(obj.configured_by)
@@ -151,6 +151,16 @@ class InvoiceWinnerFieldsMixin:
     def get_auctionCompany(self, obj):
         return obj.importBatch.companyName if obj.importBatch else ''
 
+    def get_batchName(self, obj):
+        return obj.importBatch.batchName if obj.importBatch else ''
+
+    def get_productNames(self, obj):
+        from invoices.services.pdf_rendering import product_names
+        return product_names(list(obj.lots.all()))
+
+    def get_salesDocumentIssuedBy(self, obj):
+        return user_display_name(obj.salesDocumentIssuedBy)
+
     def get_winnerPhone(self, obj):
         return obj.winner.winnerPhone
 
@@ -167,6 +177,13 @@ class InvoiceListSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSerialize
     winnerPhone = serializers.SerializerMethodField()
     latestReceiptStatus = serializers.SerializerMethodField()
     latestReceiptReviewedAt = serializers.SerializerMethodField()
+    batchName = serializers.SerializerMethodField()
+    productNames = serializers.SerializerMethodField()
+    vatAmount = serializers.ReadOnlyField()
+    withholdingAmount = serializers.ReadOnlyField()
+    payableAmount = serializers.ReadOnlyField()
+    salesDocumentIssued = serializers.ReadOnlyField()
+    salesDocumentIssuedBy = serializers.SerializerMethodField()
 
     class Meta:
         model = Invoice
@@ -176,6 +193,10 @@ class InvoiceListSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSerialize
             'bidderName', 'companyName', 'auctionCompany', 'winnerPhone',
             'callNotes', 'lots', 'smsSentAt', 'smsSendCount',
             'latestReceiptStatus', 'latestReceiptReviewedAt',
+            'batchName', 'productNames', 'vatRate', 'withholdingRate',
+            'vatAmount', 'withholdingAmount', 'payableAmount',
+            'salesDocumentType', 'salesDocumentNumber', 'salesDocumentIssuedAt',
+            'salesDocumentIssued', 'salesDocumentIssuedBy',
         ]
 
     def _latest_reviewed_payment(self, obj):
@@ -208,6 +229,13 @@ class InvoiceDetailSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSeriali
     feePercentage = serializers.SerializerMethodField()
     verifiedBy = serializers.SerializerMethodField()
     columnMapping = serializers.SerializerMethodField()
+    batchName = serializers.SerializerMethodField()
+    productNames = serializers.SerializerMethodField()
+    vatAmount = serializers.ReadOnlyField()
+    withholdingAmount = serializers.ReadOnlyField()
+    payableAmount = serializers.ReadOnlyField()
+    salesDocumentIssued = serializers.ReadOnlyField()
+    salesDocumentIssuedBy = serializers.SerializerMethodField()
 
     class Meta:
         model = Invoice
@@ -217,6 +245,10 @@ class InvoiceDetailSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSeriali
             'createdAt', 'updatedAt', 'lots', 'payments', 'attachments',
             'bidderName', 'companyName','auctionCompany', 'winnerPhone',
             'feePercentage', 'verifiedBy', 'columnMapping', 'smsSentAt', 'smsSendCount', 'writeOffReason', 'escalatedAt',
+            'batchName', 'productNames', 'vatRate', 'withholdingRate',
+            'vatAmount', 'withholdingAmount', 'payableAmount',
+            'salesDocumentType', 'salesDocumentNumber', 'salesDocumentIssuedAt',
+            'salesDocumentIssued', 'salesDocumentIssuedBy',
         ]
 
     def get_payments(self, obj):

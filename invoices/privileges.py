@@ -26,6 +26,7 @@ PRIVILEGE_CATALOG = [
     {'key': 'delete_records', 'label': 'Delete invoices, batches, and records', 'category': 'Administration'},
     {'key': 'extend_due_date', 'label': 'Extend invoice due dates', 'category': 'Processing Fees'},
     {'key': 'upload_payment_proof', 'label': 'Upload payment proof for an invoice', 'category': 'Processing Fees'},
+    {'key': 'manage_sales_documents', 'label': 'Record sales vouchers / receipts and edit invoice numbers', 'category': 'Processing Fees'},
     {'key': 'view_paid_only', 'label': 'Restricted to Paid invoices only (Finance-style filtering)', 'category': 'Processing Fees'},
 ]
 
@@ -41,6 +42,7 @@ BUILT_IN_ROLE_DEFAULTS = {
     'Finance Manager': [
         'view_invoices', 'edit_invoice', 'generate_invoice', 'change_status_generic', 'verify_payment',
         'view_dashboard', 'view_reports', 'view_audit', 'view_paid_only',
+        'manage_sales_documents',
     ],
     'CRM / Call Center Officer': [
         'view_invoices', 'edit_invoice', 'generate_invoice', 'change_status_generic', 'verify_payment',

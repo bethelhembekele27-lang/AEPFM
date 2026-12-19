@@ -62,6 +62,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         'generate_pdf': 'generate_invoice',
         'change_status': 'change_status_generic',
         'extend_due_date': 'extend_due_date',
+        'sales_document': 'manage_sales_documents',
     }
 
     def get_queryset(self):
@@ -86,6 +87,10 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             qs = qs.filter(dueDate__gte=p['dateFrom'])
         if p.get('dateTo'):
             qs = qs.filter(dueDate__lte=p['dateTo'])
+        if p.get('salesDocument') == 'issued':
+            qs = qs.exclude(salesDocumentNumber='')
+        elif p.get('salesDocument') == 'missing':
+            qs = qs.filter(salesDocumentNumber='')
 
         # view_paid_only restricts this user to Paid invoices — unverified
         # invoices never appear for them, rather than being filterable out.
@@ -271,6 +276,63 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             filename=f"Invoice_{invoice.invoiceNumber}.pdf",
             content_type='application/pdf'
         )
+
+    @action(detail=True, methods=['post'], url_path='sales-document')
+    def sales_document(self, request, pk=None):
+        """Finance: edit the invoice number and record the sales voucher / official receipt."""
+        invoice = self.get_object()
+        data = request.data
+        old_number = invoice.invoiceNumber
+        old_doc_number = invoice.salesDocumentNumber
+        old_doc_type = invoice.salesDocumentType
+
+        new_number = str(data.get('invoiceNumber', old_number) or '').strip()
+        doc_type = str(data.get('salesDocumentType', old_doc_type) or '').strip()
+        doc_number = str(data.get('salesDocumentNumber', old_doc_number) or '').strip()
+
+        errors = {}
+        if not new_number:
+            errors['invoiceNumber'] = ['Invoice number cannot be empty.']
+        elif len(new_number) > 50:
+            errors['invoiceNumber'] = ['Invoice number is too long (max 50 characters).']
+        elif Invoice.objects.exclude(pk=invoice.pk).filter(invoiceNumber__iexact=new_number).exists():
+            errors['invoiceNumber'] = ['That invoice number is already used by another invoice.']
+        valid_types = {c[0] for c in Invoice.SALES_DOCUMENT_CHOICES}
+        if doc_type and doc_type not in valid_types:
+            errors['salesDocumentType'] = ['Choose a sales voucher or an official receipt.']
+        if len(doc_number) > 50:
+            errors['salesDocumentNumber'] = ['Document number is too long (max 50 characters).']
+        if doc_number and not doc_type:
+            errors['salesDocumentType'] = ['Choose the document type.']
+        if doc_type and not doc_number:
+            errors['salesDocumentNumber'] = ['Enter the document number.']
+        if errors:
+            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+
+        invoice.invoiceNumber = new_number
+        invoice.salesDocumentType = doc_type
+        invoice.salesDocumentNumber = doc_number
+        if not doc_number:
+            invoice.salesDocumentIssuedAt = None
+            invoice.salesDocumentIssuedBy = None
+        elif doc_number != old_doc_number:
+            invoice.salesDocumentIssuedAt = timezone.now()
+            invoice.salesDocumentIssuedBy = request.user
+        invoice.save(update_fields=[
+            'invoiceNumber', 'salesDocumentType', 'salesDocumentNumber',
+            'salesDocumentIssuedAt', 'salesDocumentIssuedBy', 'updatedAt',
+        ])
+
+        if new_number != old_number:
+            log_audit(invoice, 'Invoice number changed by Finance', request.user, old_number, new_number,
+                      reason=str(data.get('reason', '')), action_type='other')
+        if (doc_number, doc_type) != (old_doc_number, old_doc_type):
+            log_audit(invoice, 'Sales voucher / receipt recorded by Finance', request.user,
+                      f"{old_doc_type} {old_doc_number}".strip(), f"{doc_type} {doc_number}".strip(),
+                      reason=str(data.get('reason', '')), action_type='other')
+
+        invoice.refresh_from_db()
+        return Response(InvoiceDetailSerializer(invoice).data)
 
     @action(detail=True, methods=['post'], url_path='change-status')
     def change_status(self, request, pk=None):
@@ -475,7 +537,7 @@ class FeeConfigView(generics.GenericAPIView):
     def get(self, request):
         config = FeeConfig.objects.filter(is_active=True).first()
         if not config:
-            return Response({'percentage': '0.95', 'configuredBy': '', 'configuredAt': None})
+            return Response({'percentage': '0.95', 'vatPercentage': '15.00', 'withholdingPercentage': '3.00', 'configuredBy': '', 'configuredAt': None})
         return Response(FeeConfigSerializer(config).data)
 
     def put(self, request):
@@ -484,9 +546,15 @@ class FeeConfigView(generics.GenericAPIView):
         percentage = request.data.get('percentage')
         if percentage is None:
             return Response({'percentage': ['This field is required.']}, status=status.HTTP_400_BAD_REQUEST)
+        prev = FeeConfig.objects.filter(is_active=True).first()
+        vat = request.data.get('vatPercentage', prev.vatPercentage if prev else Decimal('15.00'))
+        wht = request.data.get('withholdingPercentage', prev.withholdingPercentage if prev else Decimal('3.00'))
 
         FeeConfig.objects.filter(is_active=True).update(is_active=False)
-        config = FeeConfig.objects.create(percentage=percentage, configured_by=request.user, is_active=True)
+        config = FeeConfig.objects.create(
+            percentage=percentage, vatPercentage=vat, withholdingPercentage=wht,
+            configured_by=request.user, is_active=True,
+        )
         return Response(FeeConfigSerializer(config).data)
 
 
@@ -591,6 +659,7 @@ class ManualWinnerCreateView(APIView):
 
         from django.db import transaction
         default_fee_pct = FeeConfig.get_active_percentage()
+        vat_rate, wht_rate = FeeConfig.get_active_tax_rates()
         with transaction.atomic():
             winner = Winner.objects.create(
                 bidderName=bidder_name, winnerPhone=phone, companyName=company_name,
@@ -599,6 +668,7 @@ class ManualWinnerCreateView(APIView):
             invoice = Invoice.objects.create(
                 winner=winner, invoiceNumber=self._next_invoice_number(),
                 invoiceDate=timezone.localdate(), dueDate=due_date, status='invoice_generated',
+                vatRate=vat_rate, withholdingRate=wht_rate,
             )
             for lot in lots:
                 InvoiceLot.objects.create(

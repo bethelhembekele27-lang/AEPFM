@@ -17,10 +17,25 @@ function fmt(n) {
   return (isNaN(num) ? 0 : num).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function buildParagraph1({ auctionName, auctionRefNumber, lotNumbers, totalAmount, amountWords, pct, feeAmount, feeWords }) {
-  const amountWordsPart = amountWords ? ` (${amountWords})` : "";
-  const feeWordsPart = feeWords ? ` (${feeWords})` : "";
-  return `${auctionName} ለኩባንያው አገልግሎት የማያሰጡ የተለያዩ ዕቃዎችን በጨረታ አወዳድሮ ለመሸጥ ባወጣው የጨረታ ቁጥር ${auctionRefNumber} ተሳትፈው በሎት ቁጥር ${lotNumbers} የተጠቀሱትን ለመግዛት ባቀረቡት ጠቅላላ ዋጋ ቫትን ጨምሮ ብር ${fmt(totalAmount)}${amountWordsPart} ሲሆን የንብረቶቹን ርክክብ መመሪያ ተመልክተው ከተረከቡ በኋላ ከአሸነፉበት ዋጋ ላይ የሚታሰብ ${pct}% (processing fee) ${fmt(feeAmount)}${feeWordsPart} ለአክሽን ኢትዮጵያ የሚከፍሉ ይሆናል፡፡`;
+function pctText(n) {
+  const v = parseFloat(n);
+  return isNaN(v) ? "0" : String(parseFloat(v.toFixed(4)));
+}
+
+function buildParagraph1(p) {
+  const head = `${p.company ? `የ${p.company} `: ""}${p.batchName ?`በ${p.batchName} ` : ""}`;
+  const refPart = p.auctionRefNumber ? ` (የጨረታ ቁጥር ${p.auctionRefNumber})` : "";
+  const productPart = p.productNames ? ` ${p.productNames}` : "";
+  const amountWordsPart = p.amountWords ? ` (${p.amountWords})` : "";
+  const feeWordsPart = p.feeWords ? ` (${p.feeWords})` : "";
+  const feeClause = p.vatRate > 0
+    ? `${pctText(p.pct)}% (processing fee) እና ${pctText(p.vatRate)}% ቫትን ጨምሮ ብር ${fmt(p.payable)}`
+    : `${pctText(p.pct)}% (processing fee) ብር ${fmt(p.feeAmount)}`;
+  let text = `${head}የተለያዩ ዕቃዎችን በጨረታ አወዳድሮ ለመሸጥ ባወጣው ጨረታ${refPart} ተሳትፈው በሎት ቁጥር ${p.lotNumbers}${productPart} የተጠቀሱትን ለመግዛት ባቀረቡት ጠቅላላ ዋጋ ብር ${fmt(p.totalAmount)}${amountWordsPart} ሲሆን የንብረቶቹን ርክክብ መመሪያ ተመልክተው ከተረከቡ በኋላ ከአሸነፉበት ዋጋ ላይ የሚታሰብ ${feeClause}${feeWordsPart} ለአክሽን ኢትዮጵያ የሚከፍሉ ይሆናል፡፡`;
+  if (p.isCompany && p.whtRate > 0) {
+    text += ` የቫት ተመዝጋቢ ከሆናቹ ${pctText(p.whtRate)}% ከተከፋይ ላይ ተቀናሽ አድርጋቹ እንድታስገቡ እና ከተከፋይ ላይ ተቀናሽ ይደረጋቹበትን ደረሰኝ ቆርጣቹ እንድትልኩ እናሳስባለን።`;
+  }
+  return text;
 }
 
 function buildParagraph2({ bankAccount, officeAddress }) {
@@ -49,7 +64,13 @@ function SingleInvoiceForm({ invoice, onConfirm, onClose }) {
     }
   }, [totalAmount, pct, feeTouched]);
 
-  const auctionName = invoice.lots?.[0]?.auctionName || "";
+  const vatRate = parseFloat(invoice.vatRate) || 0;
+  const whtRate = parseFloat(invoice.withholdingRate) || 0;
+  const isCompany = Boolean((invoice.companyName || "").trim());
+  const feeNum = parseFloat(feeAmount) || 0;
+  const vatAmount = Math.round((feeNum * vatRate / 100 + Number.EPSILON) * 100) / 100;
+  const payable = Math.round((feeNum + vatAmount + Number.EPSILON) * 100) / 100;
+
   const lotNumbers = joinAmharicList((invoice.lots || []).map((l) => l.lotNumber));
 
   const [paragraph1, setParagraph1] = useState("");
@@ -59,9 +80,15 @@ function SingleInvoiceForm({ invoice, onConfirm, onClose }) {
 
   useEffect(() => {
     if (!p1Touched) {
-      setParagraph1(buildParagraph1({ auctionName, auctionRefNumber, lotNumbers, totalAmount, amountWords, pct, feeAmount, feeWords }));
+      setParagraph1(buildParagraph1({
+        company: invoice.auctionCompany || "", batchName: invoice.batchName || "",
+        auctionRefNumber, lotNumbers, productNames: invoice.productNames || "",
+        totalAmount, amountWords, pct, feeAmount, feeWords,
+        vatRate, whtRate, isCompany, payable,
+      }));
     }
-  }, [auctionName, auctionRefNumber, lotNumbers, totalAmount, amountWords, pct, feeAmount, feeWords, p1Touched]);
+  }, [invoice.auctionCompany, invoice.batchName, invoice.productNames, auctionRefNumber, lotNumbers,
+      totalAmount, amountWords, pct, feeAmount, feeWords, vatRate, whtRate, isCompany, payable, p1Touched]);
 
   useEffect(() => {
     if (!p2Touched) {
@@ -153,7 +180,7 @@ function SingleInvoiceForm({ invoice, onConfirm, onClose }) {
         </div>
 
         <div className="field">
-          <div className="fl">Fee in words (Amharic) — optional</div>
+          <div className="fl">Total payable in words (Amharic) — optional</div>
           <input type="text" value={feeWords} onChange={(e) => setFeeWords(e.target.value)} maxLength={500} />
         </div>
         <div className="field">
@@ -177,6 +204,13 @@ function SingleInvoiceForm({ invoice, onConfirm, onClose }) {
       <div className="field" style={{ marginTop: 16 }}>
         <div className="fl">Bank account (editable)</div>
         <input type="text" value={bankAccount} onChange={(e) => setBankAccount(e.target.value)} style={{ maxWidth: 240 }} />
+      </div>
+
+      <div className="locked-note" style={{ marginTop: 12 }}>
+        {vatRate > 0
+          ? <>Fee {fmt(feeAmount)} + VAT {pctText(vatRate)}% {fmt(vatAmount)} = <b>total payable {fmt(payable)}</b>
+              {isCompany && whtRate > 0 ? ` · company: the letter asks for ${pctText(whtRate)}% withholding` : ""}</>
+          : "VAT is not applied to this invoice (created before VAT was switched on)."}
       </div>
 
       {showPreview && (

@@ -7,7 +7,7 @@ REVIEWED_STATUSES = ['manager_approved', 'manager_rejected']
 
 def with_list_relations(qs):
     """Everything InvoiceListSerializer reads, loaded in a fixed number of queries."""
-    return qs.select_related('winner', 'importBatch').prefetch_related(
+    return qs.select_related('winner', 'importBatch', 'salesDocumentIssuedBy').prefetch_related(
         'lots',
         Prefetch(
             'payments',

@@ -7,5 +7,5 @@ Set-Location front-end_crm   # <-- change if your frontend folder has a differen
 npm ci
 npm run build
 scp -r dist/* aepfm@68.183.216.61:/var/www/aepfm-frontend/
-ssh aepfm@68.183.216.61 "sudo chmod -R o+rX /var/www/aepfm-frontend"
+ssh aepfm@68.183.216.61 "chmod -R a+rX /var/www/aepfm-frontend"
 Write-Host "Frontend deployed. Hard-refresh the site (Ctrl+F5)."

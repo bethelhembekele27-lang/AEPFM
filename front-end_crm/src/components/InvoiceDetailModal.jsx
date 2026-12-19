@@ -5,6 +5,7 @@ import { apiCall, API_BASE } from "../api";
 import Stamp from "./Stamp";
 import GeneratePdfModal from "./GeneratePdfModal";
 import ReceiptUploader from "./ReceiptUploader";
+import SalesDocumentPanel from "./SalesDocumentPanel";
 
 const DOC_TYPES = [
   { v: "bank_slip", l: "Bank Slip" },
@@ -51,6 +52,12 @@ export default function InvoiceDetailModal({ invoiceId, role, token, privileges,
     queryClient.invalidateQueries({ queryKey: ["receipt-counts"] });
     queryClient.invalidateQueries({ queryKey: ["invoices-all"] });
     queryClient.invalidateQueries({ queryKey: ["invoices-ops"] });
+    fetchInvoice();
+  }
+
+  function afterSalesDocSaved() {
+    queryClient.invalidateQueries({ queryKey: ["invoices-ops"] });
+    queryClient.invalidateQueries({ queryKey: ["invoices-all"] });
     fetchInvoice();
   }
 
@@ -283,6 +290,8 @@ export default function InvoiceDetailModal({ invoiceId, role, token, privileges,
             </table>
           </div>
 
+          <SalesDocumentPanel invoice={invoice} token={token} privileges={privileges} onSaved={afterSalesDocSaved} />
+
           {canUpload && !locked && (
             <>
               <div className="section-label">Upload payment receipt</div>
@@ -332,7 +341,11 @@ export default function InvoiceDetailModal({ invoiceId, role, token, privileges,
       </div>
       {showGenerate && (
         <GeneratePdfModal
-          invoices={[{ id: invoiceId, invoiceNumber: invoice.invoiceNumber, bidderName: invoice.bidderName, bidderNameAmharic: "", lots: invoice.lots }]}
+          invoices={[{
+            ...invoice,
+            id: invoiceId,
+            bidderNameAmharic: "",
+          }]}
           onConfirm={handleGeneratePdf}
           onClose={() => setShowGenerate(false)}
         />

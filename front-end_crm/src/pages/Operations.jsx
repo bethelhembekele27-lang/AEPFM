@@ -9,8 +9,8 @@ import DueDateCell from "../components/DueDateCell";
 import SendSmsBulkModal from "../components/SendSmsBulkModal";
 import NewWinnerModal from "../components/NewWinnerModal";
 
-async function fetchInvoicePage(page, token) {
-  const response = await apiCall(`/api/invoices/?page=${page}`, {
+async function fetchInvoicePage(page, token, docFilter) {
+  const response = await apiCall(`/api/invoices/?page=${page}${docFilter ? `&salesDocument=${docFilter}` : ""}`, {
     method: 'GET',
     headers: token ? { Authorization: `Token ${token}` } : {},
   });
@@ -51,14 +51,15 @@ export default function Operations({ role, token, onOpenDetail, privileges }) {
   const [showSmsBulkModal, setShowSmsBulkModal] = useState(false);
   const [showNewWinner, setShowNewWinner] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+  const [docFilter, setDocFilter] = useState("");
   const [pageSize] = useState(20);
 
   const [filterFn, setFilterFn] = useState(null);
   const queryClient = useQueryClient();
 
   const invoicesQuery = useQuery({
-    queryKey: ["invoices-ops", token, currentPage],
-    queryFn: () => fetchInvoicePage(currentPage, token),
+    queryKey: ["invoices-ops", token, currentPage, docFilter],
+    queryFn: () => fetchInvoicePage(currentPage, token, docFilter),
     staleTime: 0,                       // show cached rows instantly, always refresh in background
     placeholderData: keepPreviousData,  // paging doesn't flash a loading screen
   });
@@ -74,10 +75,10 @@ export default function Operations({ role, token, onOpenDetail, privileges }) {
   useEffect(() => {
     if (!hasNext) return;
     queryClient.prefetchQuery({
-      queryKey: ["invoices-ops", token, currentPage + 1],
-      queryFn: () => fetchInvoicePage(currentPage + 1, token),
+      queryKey: ["invoices-ops", token, currentPage + 1, docFilter],
+      queryFn: () => fetchInvoicePage(currentPage + 1, token, docFilter),
     });
-  }, [hasNext, currentPage, token]);
+  }, [hasNext, currentPage, token, docFilter]);
 
   // Same name as before, so every existing `await fetchInvoices()` call keeps working.
   function fetchInvoices() {
@@ -378,6 +379,11 @@ function exportRecords() {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button className="btn btn-primary" onClick={() => setShowNewWinner(true)}>New winner</button>
           <button className="btn btn-ghost" onClick={exportRecords}>Export records</button>
+          <select value={docFilter} onChange={(e) => { setDocFilter(e.target.value); setCurrentPage(1); setSelected([]); }}>
+            <option value="">Voucher / receipt: all</option>
+            <option value="issued">Issued</option>
+            <option value="missing">Not issued</option>
+          </select>
         </div>
         {selected.length > 0 && (
           <span style={{ fontSize: 12.5, color: "var(--text-2)" }}>{selected.length} selected</span>
@@ -438,11 +444,11 @@ function exportRecords() {
                 <th style={{ width: 32 }}>
                   {canGeneratePdf && <input type="checkbox" checked={rows.length > 0 && selected.length === rows.length} onChange={toggleAll} />}
                 </th>
-                <th>Invoice #</th><th>Bidder</th><th>Auctioning Company</th><th>Lots</th><th>Fee amount</th><th>Due date</th><th>Status</th><th>SMS</th>
+                <th>Invoice #</th><th>Bidder</th><th>Auctioning Company</th><th>Lots</th><th>Fee amount</th><th>Due date</th><th>Status</th><th>SMS</th><th>Voucher / receipt</th>
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-3)", padding: 28 }}>No records match that search</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--text-3)", padding: 28 }}>No records match that search</td></tr>}
               {rows.map((inv) => (
                 <tr key={inv.id}>
                   <td>
@@ -483,6 +489,20 @@ function exportRecords() {
                       )}
                     </div>
                   )}
+                  </td>
+                  <td>
+                    {inv.salesDocumentIssued ? (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                        <span className="mono">{inv.salesDocumentNumber}</span>
+                        <span style={{ fontSize: 11, color: "var(--text-3)" }}>
+                          {inv.salesDocumentType === "sales_voucher" ? "Sales voucher" : "Official receipt"}
+                        </span>
+                      </div>
+                    ) : inv.status === "paid" ? (
+                      <StatusChip color="amber" icon="x" label="Not issued" />
+                    ) : (
+                      <span style={{ color: "var(--text-3)" }}>—</span>
+                    )}
                   </td>
                   </tr>
               ))}

@@ -423,6 +423,7 @@ class ImportBatchConfirmView(APIView):
         if not grouped_winners:
             return Response({'error': 'groupedWinners must contain at least one winner'}, status=status.HTTP_400_BAD_REQUEST)
 
+        vat_rate, wht_rate = FeeConfig.get_active_tax_rates()
         with transaction.atomic():
             total_lots = sum(len(g['lots']) for g in grouped_winners)
             batch = ImportBatch.objects.create(
@@ -468,6 +469,7 @@ class ImportBatchConfirmView(APIView):
                     invoiceDate=timezone.localdate(),
                     dueDate=invoice_due_date,
                     status='invoice_generated',
+                    vatRate=vat_rate, withholdingRate=wht_rate,
                 )
 
                 for lot in lots:

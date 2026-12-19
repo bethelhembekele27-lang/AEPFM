@@ -19,6 +19,8 @@ from decimal import Decimal
 
 from django.conf import settings
 
+from .tax import tax_on
+
 
 def _join_amharic_list(items):
     """'A' / 'A እና B' / 'A, B እና C' — Amharic-style list joining."""
@@ -30,6 +32,30 @@ def _join_amharic_list(items):
     if len(items) == 2:
         return f"{items[0]} እና {items[1]}"
     return ", ".join(items[:-1]) + f" እና {items[-1]}"
+
+
+# Lot spreadsheet columns (case-insensitive) that may hold the product / item name.
+# Edit this tuple if your sheets use another header, e.g. add 'item description'.
+PRODUCT_NAME_KEYS = ('item', 'item name', 'product', 'product name', 'description', 'lot name', 'title')
+
+
+def product_names(lots):
+    """Distinct product names found in the lots' extra spreadsheet columns, Amharic-joined."""
+    seen = []
+    for lot in lots:
+        extra = {str(k).strip().lower(): v for k, v in (lot.extraFields or {}).items()}
+        for key in PRODUCT_NAME_KEYS:
+            value = str(extra.get(key) or '').strip()
+            if value:
+                if value not in seen:
+                    seen.append(value)
+                break
+    return _join_amharic_list(seen)
+
+
+def _pct(value):
+    """Decimal('15.00') -> '15', Decimal('0.95') -> '0.95' (no exponent notation)."""
+    return f"{Decimal(str(value)).normalize():f}"
 
 
 def load_invoice_images():
@@ -86,17 +112,46 @@ def render_invoice_html(
     lot_numbers = _join_amharic_list([lot.lotNumber for lot in lots])
     bank_account = bank_account_override or "1000547266289"
 
+    company_name = invoice.importBatch.companyName if invoice.importBatch else ''
+    batch_name = invoice.importBatch.batchName if invoice.importBatch else ''
+    products = product_names(lots)
+    vat_rate = Decimal(str(invoice.vatRate or 0))
+    wht_rate = Decimal(str(invoice.withholdingRate or 0))
+    vat_amount = tax_on(total_fee, vat_rate)
+    payable_amount = total_fee + vat_amount
+    is_company = bool((winner.companyName or '').strip())
+    stamp_html = (
+        f'<img class="stamp-img" src="data:image/png;base64,{images["stamp"]}">'
+        if images.get('stamp') else ''
+    )
+    signature_html = (
+        f'<img class="sign-img" src="data:image/png;base64,{images["signature"]}">'
+        if images.get('signature') else ''
+    )
+
     if paragraph1_override:
         paragraph1 = paragraph1_override
     else:
         amount_words_part = f" ({amount_in_words})" if amount_in_words else ""
         fee_words_part = f" ({fee_in_words})" if fee_in_words else ""
+        head = (f"የ{company_name} " if company_name else "") + (f"በ{batch_name} " if batch_name else "")
+        ref_part = f" (የጨረታ ቁጥር {auction_ref_number})" if auction_ref_number else ""
+        product_part = f" {products}" if products else ""
+        if vat_rate > 0:
+            fee_clause = f"{_pct(fee_percentage)}% (processing fee) እና {_pct(vat_rate)}% ቫትን ጨምሮ ብር {payable_amount:,.2f}"
+        else:  # invoices created before VAT was switched on
+            fee_clause = f"{_pct(fee_percentage)}% (processing fee) ብር {total_fee:,.2f}"
         paragraph1 = (
-            f"{auction_name} ለኩባንያው አገልግሎት የማያሰጡ የተለያዩ ዕቃዎችን በጨረታ አወዳድሮ ለመሸጥ ባወጣው የጨረታ ቁጥር {auction_ref_number} "
-            f"ተሳትፈው በሎት ቁጥር {lot_numbers} የተጠቀሱትን ለመግዛት ባቀረቡት ጠቅላላ ዋጋ ቫትን ጨምሮ ብር {total_amount:,.2f}{amount_words_part} ሲሆን "
-            f"የንብረቶቹን ርክክብ መመሪያ ተመልክተው ከተረከቡ በኋላ ከአሸነፉበት ዋጋ ላይ የሚታሰብ {fee_percentage}% (ፕሮሰሲንግ ክፍያ) {total_fee:,.2f}{fee_words_part} "
+            f"{head}የተለያዩ ዕቃዎችን በጨረታ አወዳድሮ ለመሸጥ ባወጣው ጨረታ{ref_part} ተሳትፈው በሎት ቁጥር {lot_numbers}{product_part} "
+            f"የተጠቀሱትን ለመግዛት ባቀረቡት ጠቅላላ ዋጋ ብር {total_amount:,.2f}{amount_words_part} ሲሆን "
+            f"የንብረቶቹን ርክክብ መመሪያ ተመልክተው ከተረከቡ በኋላ ከአሸነፉበት ዋጋ ላይ የሚታሰብ {fee_clause}{fee_words_part} "
             f"ለአክሽን ኢትዮጵያ የሚከፍሉ ይሆናል፡፡"
         )
+        if is_company and wht_rate > 0:
+            paragraph1 += (
+                f" የቫት ተመዝጋቢ ከሆናቹ {_pct(wht_rate)}% ከተከፋይ ላይ ተቀናሽ አድርጋቹ እንድታስገቡ "
+                f"እና ከተከፋይ ላይ ተቀናሽ ይደረጋቹበትን ደረሰኝ ቆርጣቹ እንድትልኩ እናሳስባለን።"
+            )
 
     if paragraph2_override:
         paragraph2 = paragraph2_override
@@ -122,12 +177,12 @@ def render_invoice_html(
             .salutation {{ margin: 0 0 15px 0; font-size: 14.5px; }}
             .subject {{ text-align: center; font-weight: bold; text-decoration: underline; margin: 20px 0; font-size: 14.5px; }}
             .body-text {{ text-align: justify; line-height: 2.1; font-size: 14.5px; margin-bottom: 18px; }}
-            .closing {{ text-align: right; margin-top: 50px; font-size: 14.5px; }}
-            .stamp-sig-row {{ display: flex; justify-content: space-between; align-items: center; margin-top: 40px; }}
+            .closing-row {{ display: flex; justify-content: flex-end; align-items: flex-end; margin-top: 22px; page-break-inside: avoid; }}
+            .stamp-img {{ width: 36mm; position: relative; z-index: 1; margin-right: -12mm; opacity: 0.92; transform: rotate(-6deg); }}
+            .sign-block {{ position: relative; z-index: 2; text-align: center; font-size: 14.5px; line-height: 1.5; margin-right: 6mm; }}
+            .sign-img {{ width: 34mm; display: block; margin: 2px auto; }}
+            .sign-name {{ font-weight: bold; }}
             .watermark {{ position: fixed; left: 25%; top: 50%; transform: translate(-50%, -25%); opacity: 0.3; z-index: -1; width: 900px; }}
-            .stamp-img {{ width: 250px; margin-left: 50px; }}
-            .sig-block {{ text-align: right; font-size: 10.5px; }}
-            .sig-img {{ width: 60px; display: block; margin-left: auto; margin-bottom: 4px; }}
             .footer-band {{ position: fixed; bottom: 0; left: 0; width: 100%; }}
             .footer-band img {{ width: 100%; display: block; }}
         </style>
@@ -150,9 +205,14 @@ def render_invoice_html(
         <div class="body-text">{paragraph1}</div>
         <div class="body-text">{paragraph2}</div>
         <div class="body-text">ማሳሰቢያ፡- ለጨረታ መወዳደሪያ ያስያዙት ሲ.ፒ.ኦ ተመላሽ የሚደረገው ፕሮሰሲንግ ክፍያ መከፈላችሁ ከተረጋገጠ በኋላ ነው፡፡</div>
-        <div class="closing">ከሰላምታ ጋር</div>
-        <div class="stamp-sig-row">
-            <img class="stamp-img" src="data:image/png;base64,{images['stamp']}">
+        <div class="closing-row">
+            {stamp_html}
+            <div class="sign-block">
+                <div>ከሰላምታ ጋር</div>
+                {signature_html}
+                <div class="sign-name">ሕዝቅኤል አየነው</div>
+                <div>የደንበኞች አስተዳደር</div>
+            </div>
         </div>
         <div class="footer-band"><img src="data:image/png;base64,{images['footer']}"></div>
     </body>

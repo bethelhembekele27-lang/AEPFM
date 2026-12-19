@@ -102,6 +102,8 @@ class FeeConfig(models.Model):
     )
     configured_at = models.DateTimeField(auto_now=True)
     is_active = models.BooleanField(default=True)
+    vatPercentage = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('15.00'))
+    withholdingPercentage = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('3.00'))
 
     def __str__(self):
         return f"{self.percentage}% ({'active' if self.is_active else 'inactive'})"
@@ -110,6 +112,14 @@ class FeeConfig(models.Model):
     def get_active_percentage(cls):
         active = cls.objects.filter(is_active=True).first()
         return active.percentage if active else Decimal('0.95')
+
+    @classmethod
+    def get_active_tax_rates(cls):
+        """(vat %, withholding %) from the active row; defaults 15 and 3."""
+        active = cls.objects.filter(is_active=True).first()
+        if active:
+            return active.vatPercentage, active.withholdingPercentage
+        return Decimal('15.00'), Decimal('3.00')
 
 class OfficeSettings(models.Model):
     """Reusable Amharic office address printed/attached to invoices. Same
@@ -218,6 +228,30 @@ class Invoice(models.Model):
             return sum((lot.lotFee for lot in self.lots.all()), Decimal('0.00'))
         return self.lots.aggregate(total=Sum('lotFee'))['total'] or Decimal('0.00')
 
+    @property
+    def isCompany(self):
+        return bool((self.winner.companyName or '').strip())
+
+    @property
+    def vatAmount(self):
+        from invoices.services.tax import tax_on
+        return tax_on(self.totalAmount, self.vatRate)
+
+    @property
+    def withholdingAmount(self):
+        """Companies only. Withholding is calculated on the fee, before VAT."""
+        from invoices.services.tax import tax_on
+        return tax_on(self.totalAmount, self.withholdingRate) if self.isCompany else Decimal('0.00')
+
+    @property
+    def payableAmount(self):
+        """What the bidder is told to pay: fee + VAT."""
+        return self.totalAmount + self.vatAmount
+
+    @property
+    def salesDocumentIssued(self):
+        return bool(self.salesDocumentNumber)
+
     writeOffReason = models.TextField(
         blank=True, default='',
         help_text="Why this invoice was written off — required, and kept on the record permanently.",
@@ -226,6 +260,22 @@ class Invoice(models.Model):
         null=True, blank=True,
         help_text="When the automated overdue escalation reminder was last sent, so it fires once and not repeatedly.",
     )
+
+    SALES_DOCUMENT_CHOICES = [
+        ('sales_voucher', 'Sales voucher'),
+        ('official_receipt', 'Official receipt'),
+    ]
+    # Rates saved when the invoice is created, so later rate changes never alter old invoices.
+    vatRate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('0.00'))
+    withholdingRate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('0.00'))
+    # Finance: the sales voucher / official receipt Finance issued for this transaction.
+    salesDocumentType = models.CharField(max_length=20, choices=SALES_DOCUMENT_CHOICES, blank=True, default='')
+    salesDocumentNumber = models.CharField(max_length=50, blank=True, default='')
+    salesDocumentIssuedAt = models.DateTimeField(null=True, blank=True)
+    salesDocumentIssuedBy = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+'
+    )
+
     def __str__(self):
         return f"{self.invoiceNumber} - {self.winner.bidderName}"
 
