@@ -177,12 +177,11 @@ def render_invoice_html(
             .salutation {{ margin: 0 0 15px 0; font-size: 14.5px; }}
             .subject {{ text-align: center; font-weight: bold; text-decoration: underline; margin: 20px 0; font-size: 14.5px; }}
             .body-text {{ text-align: justify; line-height: 2.1; font-size: 14.5px; margin-bottom: 18px; }}
-            .closing-row {{ display: flex; justify-content: flex-end; align-items: flex-end; margin-top: 22px; page-break-inside: avoid; position: relative; }}
-            .stamp-img {{ width: 36mm; position: absolute; left: 50%; top: 0; z-index: 1; opacity: 0.92; transform: translateX(-50%) rotate(-6deg); }}
-            .sign-block {{ position: relative; z-index: 2; text-align: center; font-size: 14.5px; line-height: 1.5; margin-right: 6mm; }}
-            .sign-img {{ width: 20mm; display: block; margin: 2px auto; }}
-            .sign-name {{ font-weight: bold; }}
-            .sign-dept {{ margin-top: 8px; }}
+            .closing-row {{ /* closing-row-v2 */ position: relative; display: flex; justify-content: flex-end; align-items: flex-end; min-height: 40mm; margin-top: 22px; page-break-inside: avoid; }}
+            .stamp-img {{ position: absolute; left: 50%; bottom: 0; width: 34mm; margin-left: -17mm; opacity: 0.92; transform: rotate(-6deg); }}
+            .sign-block {{ text-align: center; font-size: 14.5px; line-height: 1.5; margin-right: 6mm; }}
+            .sign-img {{ width: 20mm; display: block; margin: 4px auto 2px auto; }}
+            .sign-name {{ font-weight: bold; margin-bottom: 7px; }}
             .watermark {{ position: fixed; left: 25%; top: 50%; transform: translate(-50%, -25%); opacity: 0.3; z-index: -1; width: 900px; }}
             .footer-band {{ position: fixed; bottom: 0; left: 0; width: 100%; }}
             .footer-band img {{ width: 100%; display: block; }}
@@ -212,7 +211,7 @@ def render_invoice_html(
                 <div>ከሰላምታ ጋር</div>
                 {signature_html}
                 <div class="sign-name">ሕዝቅኤል አየነው</div>
-                <div class="sign-dept">የደንበኞች አስተዳደር</div>
+                <div>የደንበኞች አስተዳደር</div>
             </div>
         </div>
         <div class="footer-band"><img src="data:image/png;base64,{images['footer']}"></div>
