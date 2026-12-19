@@ -513,6 +513,12 @@ class ManagerPaymentSerializer(PaymentSerializer):
     winnerPhone = serializers.CharField(source='invoice.winner.winnerPhone', read_only=True)
     managerVerifiedBy = serializers.SerializerMethodField()
     uploadedBy = serializers.SerializerMethodField()
+    salesDocumentIssued = serializers.BooleanField(source='invoice.salesDocumentIssued', read_only=True)
+    salesDocumentType = serializers.CharField(source='invoice.salesDocumentType', read_only=True)
+    salesDocumentNumber = serializers.CharField(source='invoice.salesDocumentNumber', read_only=True)
+    vatAmount = serializers.DecimalField(source='invoice.vatAmount', max_digits=14, decimal_places=2, read_only=True)
+    withholdingAmount = serializers.DecimalField(source='invoice.withholdingAmount', max_digits=14, decimal_places=2, read_only=True)
+    payableAmount = serializers.DecimalField(source='invoice.payableAmount', max_digits=14, decimal_places=2, read_only=True)
 
     class Meta(PaymentSerializer.Meta):
         fields = PaymentSerializer.Meta.fields + [
@@ -534,6 +540,8 @@ class ManagerPaymentSerializer(PaymentSerializer):
             'autoReviewed',
             'autoProcessNote',
             'uploadedBy',
+            'salesDocumentIssued', 'salesDocumentType', 'salesDocumentNumber',
+            'vatAmount', 'withholdingAmount', 'payableAmount',
         ]
 
     extraction = serializers.SerializerMethodField()

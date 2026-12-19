@@ -138,6 +138,20 @@ function VerifyEtCell({ payment, onOpen }) {
   );
 }
 
+function SalesDocBadge({ row }) {
+  if (row.salesDocumentIssued) {
+    return (
+      <div>
+        <span className="stamp paid">Issued</span>
+        <div className="mono" style={{ fontSize: 11, color: "var(--text-3)", marginTop: 3 }}>
+          {row.salesDocumentType === "sales_voucher" ? "SV" : "OR"} {row.salesDocumentNumber}
+        </div>
+      </div>
+    );
+  }
+  return <span className="stamp pending_payment">Not issued</span>;
+}
+
 function ConfidenceBadge({ level }) {
   const map = { high: "paid", medium: "pending_payment", low: "cancelled" };
   const label = level ? level.charAt(0).toUpperCase() + level.slice(1) : "Unknown";
@@ -173,6 +187,7 @@ export default function ManagerReview({ privileges, token }) {
   const [quickInvoice, setQuickInvoice] = useState("");
   const [quickSearching, setQuickSearching] = useState(false);
   const [quickError, setQuickError] = useState("");
+  const [docFilter, setDocFilter] = useState("");
 
   async function quickFind() {
     const wanted = quickInvoice.trim().toLowerCase();
@@ -315,9 +330,12 @@ export default function ManagerReview({ privileges, token }) {
     return <div className="card"><h3 style={{ margin: "0 0 6px" }}>Receipt verification</h3><div className="locked-note">Only Administrators, Auction Managers, and Finance Managers can view receipts here.</div></div>;
   }
 
-  const filteredRows = search.trim()
-    ? rows.filter((r) => `${r.bidderName} ${r.invoiceNumber} ${r.winnerPhone}`.toLowerCase().includes(search.toLowerCase()))
-    : rows;
+  const filteredRows = rows.filter((r) => {
+    if (docFilter === "issued" && !r.salesDocumentIssued) return false;
+    if (docFilter === "missing" && r.salesDocumentIssued) return false;
+    if (search.trim() && !`${r.bidderName} ${r.invoiceNumber} ${r.winnerPhone} ${r.salesDocumentNumber || ""}`.toLowerCase().includes(search.toLowerCase())) return false;
+    return true;
+  });
   const reviewRows = rows.filter((r) => selected.includes(r.id));
 
   return (
@@ -390,6 +408,15 @@ export default function ManagerReview({ privileges, token }) {
           />
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <select
+            value={docFilter}
+            onChange={(e) => { setDocFilter(e.target.value); setSelected([]); }}
+            style={{ padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 6, fontSize: 13, fontFamily: "'Inter'", background: "var(--panel)", color: "var(--text)", cursor: "pointer" }}
+          >
+            <option value="">Voucher / receipt: all</option>
+            <option value="issued">Issued</option>
+            <option value="missing">Not issued</option>
+          </select>
           <span style={{ fontSize: 12, color: "var(--text-2)" }}>
             {selected.length > 0 ? `${selected.length} selected` : `${filteredRows.length} record${filteredRows.length === 1 ? "" : "s"}`}
           </span>
@@ -413,16 +440,16 @@ export default function ManagerReview({ privileges, token }) {
                 <th style={{ width: 32 }}>
                   {canManage && <input type="checkbox" checked={filteredRows.length > 0 && selected.length === filteredRows.length} onChange={toggleAll} />}
                 </th>
-                <th>Bidder</th><th>Invoice</th><th>Amount</th><th>{tab === "pending_manager_review" ? "Submitted" : "Reviewed"}</th>
-                <th>Verify.ET</th>
+                <th>Bidder</th><th>Invoice</th><th>Voucher / receipt</th><th>Amount</th><th>{tab === "pending_manager_review" ? "Submitted" : "Reviewed"}</th>
                 {tab !== "pending_manager_review" && <th>Status</th>}
+                <th>Verify.ET</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-3)", padding: 40 }}>Loading...</td></tr>
+                <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-3)", padding: 40 }}>Loading...</td></tr>
               ) : filteredRows.length === 0 ? (
-                <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-3)", padding: 40 }}>
+                <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-3)", padding: 40 }}>
                   {search ? "No results match your search." : EMPTY_COPY[tab]}
                 </td></tr>
               ) : filteredRows.map((p) => {
@@ -448,6 +475,7 @@ export default function ManagerReview({ privileges, token }) {
                       </div>
                     </td>
                     <td className="mono" style={{ fontSize: 12.5, color: "var(--text-2)" }}>{p.invoiceNumber}</td>
+                    <td><SalesDocBadge row={p} /></td>
                     <td className="amount" style={{ fontWeight: 600 }}>{money(p.amountPaid)}</td>
                     <td>
                       <div style={{ fontSize: 12.5 }}>{when.date}</div>
@@ -492,6 +520,7 @@ export default function ManagerReview({ privileges, token }) {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 20 }}>
                 <div><div className="fl">Amount</div><div style={{ fontWeight: 600, fontSize: 15 }}>{money(drawerRow.amountPaid)}</div></div>
                 <div><div className="fl">Phone</div><div className="mono" style={{ fontSize: 13 }}>{drawerRow.winnerPhone}</div></div>
+                <div style={{ gridColumn: "1 / -1" }}><div className="fl">Sales voucher / official receipt</div><SalesDocBadge row={drawerRow} /></div>
                 <div>
                   <div className="fl">{tab === "pending_manager_review" ? "Submitted" : "Reviewed"}</div>
                   <div style={{ fontSize: 13 }}>
@@ -502,6 +531,15 @@ export default function ManagerReview({ privileges, token }) {
                   <div><div className="fl">Status</div><span className={`stamp ${tab === "manager_approved" ? "paid" : "cancelled"}`}>{tab === "manager_approved" ? "Approved" : "Rejected"}</span></div>
                 )}
               </div>
+
+              {Number(drawerRow.vatAmount) > 0 && (
+                <div className="locked-note" style={{ marginTop: 0, marginBottom: 20, lineHeight: 1.7 }}>
+                  Expected payment: <b>{money(drawerRow.payableAmount)}</b> (fee + VAT {money(drawerRow.vatAmount)})
+                  {Number(drawerRow.withholdingAmount) > 0 && (
+                    <><br />Company paying net of withholding: <b>{money(Number(drawerRow.payableAmount) - Number(drawerRow.withholdingAmount))}</b></>
+                  )}
+                </div>
+              )}
 
               {drawerRow.managerNote && (
                 <div style={{ marginBottom: 20 }}>
