@@ -155,6 +155,7 @@ class Auction(models.Model):
 class Winner(models.Model):
     bidderName = models.CharField(max_length=255)
     companyName = models.CharField(max_length=200, blank=True)  # always optional, filled in manually after import
+    isCompany = models.BooleanField(default=False)
     winnerPhone = models.CharField(max_length=20)
     winnerEmail = models.EmailField(blank=True, default='')  # dropped null=True - see note above
     auction = models.ForeignKey(
@@ -230,7 +231,7 @@ class Invoice(models.Model):
 
     @property
     def isCompany(self):
-        return bool((self.winner.companyName or '').strip())
+        return bool(self.winner.isCompany)
 
     @property
     def vatAmount(self):

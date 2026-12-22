@@ -130,6 +130,14 @@ export default function ImportBatches({ role, token, privileges }) {
     }
   }
 
+  function setWinnerCompany(index, isCompany) {
+    setPreview((p) => ({ ...p, groupedWinners: p.groupedWinners.map((w, i) => (i === index ? { ...w, isCompany } : w)) }));
+  }
+
+  function setAllCompanies(isCompany) {
+    setPreview((p) => ({ ...p, groupedWinners: p.groupedWinners.map((w) => ({ ...w, isCompany })) }));
+  }
+
   function toggleBatchRow(id) {
     setSelectedBatches((s) => s.includes(id) ? s.filter((x) => x !== id) : [...s, id]);
   }
@@ -205,21 +213,49 @@ export default function ImportBatches({ role, token, privileges }) {
 
           <div className="tbl-wrap" style={{ marginBottom: 14 }}>
             <table>
-              <thead><tr><th>Bidder</th><th>Phone</th><th>Lots</th><th>Total fee</th><th>Fee %</th></tr></thead>
+              <thead><tr>
+                <th>Bidder</th><th>Phone</th><th>Lots</th><th>Total fee</th><th>Fee %</th>
+                <th>
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", whiteSpace: "nowrap" }}>
+                    <input
+                      type="checkbox"
+                      checked={(preview.groupedWinners || []).length > 0 && preview.groupedWinners.every((w) => w.isCompany)}
+                      onChange={(e) => setAllCompanies(e.target.checked)}
+                    />
+                    Company
+                  </label>
+                </th>
+              </tr></thead>
               <tbody>
                 {(preview.groupedWinners || []).map((w, i) => (
                   <tr key={i}>
-                    <td>{w.bidderName}</td>
+                    <td>
+                      {w.bidderName}
+                      {w.companyName && <div style={{ fontSize: 11, color: "var(--text-3)" }}>{w.companyName}</div>}
+                    </td>
                     <td className="mono">{w.winnerPhone}</td>
                     <td className="mono">{w.lots?.length || 0}</td>
                     <td className="amount">{money(parseFloat(w.totalFee || 0).toFixed(2))}</td>
                     <td className="mono">{parseFloat(w.feePercentage || 0.95).toFixed(2)}%</td>
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={!!w.isCompany}
+                        onChange={(e) => setWinnerCompany(i, e.target.checked)}
+                        aria-label={`${w.bidderName} is a company`}
+                        style={{ cursor: "pointer" }}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <div className="locked-note" style={{ marginBottom: 14 }}>Fee % is editable per winner before confirming — click a row to adjust.</div>
+          <div className="locked-note" style={{ marginBottom: 14 }}>
+            Tick <b>Company</b> for winners that are companies: their invoice letter then includes the withholding tax request.
+            Winners with a company name in the sheet are already ticked.
+          </div>
           <div className="field" style={{ maxWidth: 220, marginBottom: 14 }}>
             <div className="fl">Due date <span className="opt">(defaults to +14 days)</span></div>
             <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />

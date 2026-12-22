@@ -69,7 +69,7 @@ function SingleInvoiceForm({ invoice, onConfirm, onClose }) {
 
   const vatRate = parseFloat(invoice.vatRate) || 0;
   const whtRate = parseFloat(invoice.withholdingRate) || 0;
-  const isCompany = Boolean((invoice.companyName || "").trim());
+  const isCompany = Boolean(invoice.isCompany);
   const feeNum = parseFloat(feeAmount) || 0;
   const vatAmount = Math.round((feeNum * vatRate / 100 + Number.EPSILON) * 100) / 100;
   const payable = Math.round((feeNum + vatAmount + Number.EPSILON) * 100) / 100;

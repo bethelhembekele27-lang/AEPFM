@@ -42,7 +42,7 @@ class WinnerSerializer(serializers.ModelSerializer):
             'id', 'bidderName', 'companyName', 'winnerPhone', 'winnerEmail',
             'auction', 'importBatch', 'winningAmount', 'initialPrice',
             'cpoAmount', 'cpoBank', 'submittedAt', 'createdAt',
-            'bidderNameAmharic',
+            'bidderNameAmharic', 'isCompany',
         ]
 
 
@@ -171,6 +171,7 @@ class InvoiceListSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSerialize
     winner = WinnerSerializer(read_only=True)
     lots = InvoiceLotSerializer(many=True, read_only=True)
     totalAmount = serializers.ReadOnlyField()
+    isCompany = serializers.ReadOnlyField()
     bidderName = serializers.SerializerMethodField()
     companyName = serializers.SerializerMethodField()
     auctionCompany = serializers.SerializerMethodField()
@@ -196,7 +197,7 @@ class InvoiceListSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSerialize
             'batchName', 'productNames', 'vatRate', 'withholdingRate',
             'vatAmount', 'withholdingAmount', 'payableAmount',
             'salesDocumentType', 'salesDocumentNumber', 'salesDocumentIssuedAt',
-            'salesDocumentIssued', 'salesDocumentIssuedBy',
+            'salesDocumentIssued', 'salesDocumentIssuedBy', 'isCompany',
         ]
 
     def _latest_reviewed_payment(self, obj):
@@ -222,6 +223,7 @@ class InvoiceDetailSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSeriali
     payments = serializers.SerializerMethodField()
     attachments = AttachmentSerializer(many=True, read_only=True)
     totalAmount = serializers.ReadOnlyField()
+    isCompany = serializers.ReadOnlyField()
     bidderName = serializers.SerializerMethodField()
     companyName = serializers.SerializerMethodField()
     auctionCompany = serializers.SerializerMethodField()
@@ -248,7 +250,7 @@ class InvoiceDetailSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSeriali
             'batchName', 'productNames', 'vatRate', 'withholdingRate',
             'vatAmount', 'withholdingAmount', 'payableAmount',
             'salesDocumentType', 'salesDocumentNumber', 'salesDocumentIssuedAt',
-            'salesDocumentIssued', 'salesDocumentIssuedBy',
+            'salesDocumentIssued', 'salesDocumentIssuedBy', 'isCompany',
         ]
 
     def get_payments(self, obj):

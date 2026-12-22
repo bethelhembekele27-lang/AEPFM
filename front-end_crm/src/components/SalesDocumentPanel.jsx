@@ -27,7 +27,7 @@ export default function SalesDocumentPanel({ invoice, token, privileges, onSaved
   const issued = Boolean(invoice.salesDocumentIssued);
   const vat = parseFloat(invoice.vatRate) || 0;
   const wht = parseFloat(invoice.withholdingRate) || 0;
-  const isCompany = Boolean((invoice.companyName || "").trim());
+  const isCompany = Boolean(invoice.isCompany);
 
   async function save() {
     setError("");

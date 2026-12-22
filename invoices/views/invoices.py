@@ -663,6 +663,7 @@ class ManualWinnerCreateView(APIView):
         with transaction.atomic():
             winner = Winner.objects.create(
                 bidderName=bidder_name, winnerPhone=phone, companyName=company_name,
+                isCompany=bool(company_name),
                 winningAmount=sum(Decimal(str(l['winningAmount'])) for l in lots),
             )
             invoice = Invoice.objects.create(

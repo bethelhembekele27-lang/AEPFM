@@ -119,7 +119,7 @@ def render_invoice_html(
     wht_rate = Decimal(str(invoice.withholdingRate or 0))
     vat_amount = tax_on(total_fee, vat_rate)
     payable_amount = total_fee + vat_amount
-    is_company = bool((winner.companyName or '').strip())
+    is_company = bool(invoice.isCompany)
     stamp_html = (
         f'<img class="stamp-img" src="data:image/png;base64,{images["stamp"]}">'
         if images.get('stamp') else ''

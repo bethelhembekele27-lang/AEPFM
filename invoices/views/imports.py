@@ -378,6 +378,7 @@ class ImportBatchPreviewView(APIView):
                     'bidderName': name,
                     'winnerPhone': phone,
                     'companyName': row.get('companyName') or '',
+                    'isCompany': bool((row.get('companyName') or '').strip()),
                     'feePercentage': str(default_fee_pct),
                     'lots': [],
                 }
@@ -455,6 +456,7 @@ class ImportBatchConfirmView(APIView):
                     bidderName=group['bidderName'],
                     winnerPhone=group['winnerPhone'],
                     companyName=group.get('companyName', ''),
+                    isCompany=bool(group['isCompany']) if 'isCompany' in group else bool((group.get('companyName') or '').strip()),
                     winningAmount=total_winning,
                     cpoAmount=total_cpo or None,
                     initialPrice=total_initial or None,
