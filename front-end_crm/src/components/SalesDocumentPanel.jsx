@@ -14,6 +14,8 @@ export default function SalesDocumentPanel({ invoice, token, privileges, onSaved
   const [invoiceNumber, setInvoiceNumber] = useState(invoice.invoiceNumber || "");
   const [docType, setDocType] = useState(invoice.salesDocumentType || "official_receipt");
   const [docNumber, setDocNumber] = useState(invoice.salesDocumentNumber || "");
+  const [docCompany, setDocCompany] = useState(invoice.salesDocumentCompany || "");
+  const [docAmount, setDocAmount] = useState(invoice.salesDocumentAmount != null ? String(invoice.salesDocumentAmount) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
@@ -22,7 +24,9 @@ export default function SalesDocumentPanel({ invoice, token, privileges, onSaved
     setInvoiceNumber(invoice.invoiceNumber || "");
     setDocType(invoice.salesDocumentType || "official_receipt");
     setDocNumber(invoice.salesDocumentNumber || "");
-  }, [invoice.id, invoice.invoiceNumber, invoice.salesDocumentType, invoice.salesDocumentNumber]);
+    setDocCompany(invoice.salesDocumentCompany || "");
+    setDocAmount(invoice.salesDocumentAmount != null ? String(invoice.salesDocumentAmount) : "");
+  }, [invoice.id, invoice.invoiceNumber, invoice.salesDocumentType, invoice.salesDocumentNumber, invoice.salesDocumentCompany, invoice.salesDocumentAmount]);
 
   const issued = Boolean(invoice.salesDocumentIssued);
   const vat = parseFloat(invoice.vatRate) || 0;
@@ -45,6 +49,8 @@ export default function SalesDocumentPanel({ invoice, token, privileges, onSaved
           invoiceNumber: invoiceNumber.trim(),
           salesDocumentType: docNumber.trim() ? docType : "",
           salesDocumentNumber: docNumber.trim(),
+          salesDocumentCompany: docNumber.trim() ? docCompany.trim() : "",
+          salesDocumentAmount: docNumber.trim() ? docAmount : "",
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -90,6 +96,7 @@ export default function SalesDocumentPanel({ invoice, token, privileges, onSaved
         ) : (
           <span className="stamp cancelled">Not issued</span>
         )}
+        {issued && invoice.salesDocumentAmount != null && (<span style={{ marginLeft: 10, fontSize: 12 }}>{invoice.salesDocumentCompany} · ETB {fmt(invoice.salesDocumentAmount)}</span>)}
         {issued && invoice.salesDocumentIssuedBy && (
           <span style={{ marginLeft: 10, fontSize: 12, color: "var(--text-3)" }}>
             by {invoice.salesDocumentIssuedBy}
@@ -114,6 +121,14 @@ export default function SalesDocumentPanel({ invoice, token, privileges, onSaved
             <div className="field" style={{ margin: 0 }}>
               <div className="fl">Voucher / receipt number</div>
               <input value={docNumber} maxLength={50} onChange={(e) => setDocNumber(e.target.value)} placeholder="Leave empty if not issued" style={{ width: 190 }} />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <div className="fl">Company on document</div>
+              <input value={docCompany} maxLength={150} onChange={(e) => setDocCompany(e.target.value)} style={{ width: 190 }} />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <div className="fl">Amount (ETB)</div>
+              <input type="number" step="0.01" min="0" value={docAmount} onChange={(e) => setDocAmount(e.target.value)} style={{ width: 130 }} />
             </div>
             <button className="btn btn-sm btn-brass" onClick={save} disabled={busy || !invoiceNumber.trim()}>
               {busy ? "Saving..." : "Save"}

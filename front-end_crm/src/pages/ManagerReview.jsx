@@ -138,13 +138,112 @@ function VerifyEtCell({ payment, onOpen }) {
   );
 }
 
+function VoucherForm({ row, token, canRecord, onSaved }) {
+  const [type, setType] = useState(row.salesDocumentType || "official_receipt");
+  const [company, setCompany] = useState(row.salesDocumentCompany || row.companyName || row.bidderName || "");
+  const [number, setNumber] = useState(row.salesDocumentNumber || "");
+  const [amount, setAmount] = useState(
+    row.salesDocumentAmount != null ? String(row.salesDocumentAmount)
+      : Number(row.payableAmount) > 0 ? Number(row.payableAmount).toFixed(2) : ""
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const issued = Boolean(row.salesDocumentIssued);
+
+  async function save(clear) {
+    setError("");
+    setBusy(true);
+    try {
+      const res = await apiCall(`/api/invoices/${row.invoice}/sales-document/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Token ${token}` } : {}) },
+        body: JSON.stringify(clear
+          ? { salesDocumentType: "", salesDocumentNumber: "", salesDocumentCompany: "", salesDocumentAmount: "" }
+          : { salesDocumentType: type, salesDocumentNumber: number.trim(), salesDocumentCompany: company.trim(), salesDocumentAmount: amount }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(Object.values(data).flat().join(" ") || "Could not save. Please try again.");
+        return;
+      }
+      if (clear) { setNumber(""); }
+      onSaved(data);
+    } catch (err) {
+      console.error(err);
+      setError("Network error. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const input = { width: "100%", padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 6, fontSize: 13, fontFamily: "'Inter'", background: "var(--panel)", color: "var(--text)" };
+  const seg = (active) => ({
+    flex: 1, padding: "7px 10px", fontSize: 12.5, fontWeight: active ? 600 : 500, cursor: "pointer", border: "none", fontFamily: "'Inter'",
+    background: active ? "var(--brass)" : "transparent", color: active ? "#fff" : "var(--text-2)",
+  });
+
+  return (
+    <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 16, marginBottom: 20, background: "var(--paper)" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+        <div style={{ fontWeight: 600, fontSize: 13.5 }}>Sales voucher / official receipt</div>
+        {issued ? <span className="stamp paid">Issued</span> : <span className="stamp pending_payment">Not issued</span>}
+      </div>
+
+      {!canRecord ? (
+        issued ? (
+          <div style={{ fontSize: 13, lineHeight: 1.7 }}>
+            {row.salesDocumentType === "sales_voucher" ? "Sales voucher" : "Official receipt"}{" "}
+            <span className="mono">{row.salesDocumentNumber}</span><br />
+            {row.salesDocumentCompany} · {money(row.salesDocumentAmount)}
+          </div>
+        ) : (
+          <div style={{ fontSize: 12.5, color: "var(--text-3)" }}>Finance has not recorded a voucher or receipt for this payment yet.</div>
+        )
+      ) : (
+        <>
+          <div style={{ display: "flex", border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden", marginBottom: 12, background: "var(--panel)" }}>
+            <button type="button" aria-pressed={type === "official_receipt"} onClick={() => setType("official_receipt")} style={seg(type === "official_receipt")}>Official receipt</button>
+            <button type="button" aria-pressed={type === "sales_voucher"} onClick={() => setType("sales_voucher")} style={seg(type === "sales_voucher")}>Sales voucher</button>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
+            <div style={{ gridColumn: "1 / -1" }}>
+              <div className="fl">Company</div>
+              <input style={input} value={company} maxLength={150} onChange={(e) => setCompany(e.target.value)} placeholder="Name on the document" />
+            </div>
+            <div>
+              <div className="fl">{type === "sales_voucher" ? "Voucher" : "Receipt"} number</div>
+              <input style={input} value={number} maxLength={50} onChange={(e) => setNumber(e.target.value)} placeholder="e.g. 000123" />
+            </div>
+            <div>
+              <div className="fl">Amount (ETB)</div>
+              <input style={input} type="number" step="0.01" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </div>
+          </div>
+          {Number(row.payableAmount) > 0 && (
+            <div style={{ fontSize: 11.5, color: "var(--text-3)", marginBottom: 10 }}>
+              Amount defaults to fee + VAT ({money(row.payableAmount)}). Change it if the document shows a different figure.
+            </div>
+          )}
+          {error && <div role="alert" style={{ fontSize: 12.5, color: "var(--red)", marginBottom: 10 }}>{error}</div>}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn btn-sm btn-brass" style={{ flex: 1 }} onClick={() => save(false)} disabled={busy || !number.trim() || !company.trim() || !amount}>
+              {busy ? "Saving..." : issued ? "Update" : "Save voucher / receipt"}
+            </button>
+            {issued && <button className="btn btn-sm btn-ghost" onClick={() => save(true)} disabled={busy}>Clear</button>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function SalesDocBadge({ row }) {
   if (row.salesDocumentIssued) {
     return (
       <div>
         <span className="stamp paid">Issued</span>
         <div className="mono" style={{ fontSize: 11, color: "var(--text-3)", marginTop: 3 }}>
-          {row.salesDocumentType === "sales_voucher" ? "SV" : "OR"} {row.salesDocumentNumber}
+          {row.salesDocumentType === "sales_voucher" ? "SV" : "OR"} {row.salesDocumentNumber}{row.salesDocumentAmount != null ? ` · ${money(row.salesDocumentAmount)}` : ""}
         </div>
       </div>
     );
@@ -531,6 +630,29 @@ export default function ManagerReview({ privileges, token }) {
                   <div><div className="fl">Status</div><span className={`stamp ${tab === "manager_approved" ? "paid" : "cancelled"}`}>{tab === "manager_approved" ? "Approved" : "Rejected"}</span></div>
                 )}
               </div>
+
+              {tab === "manager_approved" && (
+                <VoucherForm
+                  key={drawerRow.id}
+                  row={drawerRow}
+                  token={token}
+                  canRecord={(privileges || []).includes("manage_sales_documents")}
+                  onSaved={(inv) => {
+                    const patch = {
+                      salesDocumentIssued: inv.salesDocumentIssued,
+                      salesDocumentType: inv.salesDocumentType,
+                      salesDocumentNumber: inv.salesDocumentNumber,
+                      salesDocumentCompany: inv.salesDocumentCompany,
+                      salesDocumentAmount: inv.salesDocumentAmount,
+                    };
+                    setDrawerRow((r) => ({ ...r, ...patch }));
+                    queryClient.setQueryData(["receipts", token, tab], (prev) =>
+                      (prev || []).map((r) => (r.invoice === drawerRow.invoice ? { ...r, ...patch } : r)));
+                    queryClient.invalidateQueries({ queryKey: ["invoices-ops"] });
+                    queryClient.invalidateQueries({ queryKey: ["invoices-all"] });
+                  }}
+                />
+              )}
 
               {Number(drawerRow.vatAmount) > 0 && (
                 <div className="locked-note" style={{ marginTop: 0, marginBottom: 20, lineHeight: 1.7 }}>

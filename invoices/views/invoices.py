@@ -280,15 +280,18 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='sales-document')
     def sales_document(self, request, pk=None):
         """Finance: edit the invoice number and record the sales voucher / official receipt."""
+        from decimal import InvalidOperation
         invoice = self.get_object()
         data = request.data
         old_number = invoice.invoiceNumber
-        old_doc_number = invoice.salesDocumentNumber
-        old_doc_type = invoice.salesDocumentType
+        old_doc = (invoice.salesDocumentType, invoice.salesDocumentNumber,
+                   invoice.salesDocumentCompany, invoice.salesDocumentAmount)
 
         new_number = str(data.get('invoiceNumber', old_number) or '').strip()
-        doc_type = str(data.get('salesDocumentType', old_doc_type) or '').strip()
-        doc_number = str(data.get('salesDocumentNumber', old_doc_number) or '').strip()
+        doc_type = str(data.get('salesDocumentType', invoice.salesDocumentType) or '').strip()
+        doc_number = str(data.get('salesDocumentNumber', invoice.salesDocumentNumber) or '').strip()
+        doc_company = str(data.get('salesDocumentCompany', invoice.salesDocumentCompany) or '').strip()
+        raw_amount = data.get('salesDocumentAmount', invoice.salesDocumentAmount)
 
         errors = {}
         if not new_number:
@@ -297,39 +300,67 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             errors['invoiceNumber'] = ['Invoice number is too long (max 50 characters).']
         elif Invoice.objects.exclude(pk=invoice.pk).filter(invoiceNumber__iexact=new_number).exists():
             errors['invoiceNumber'] = ['That invoice number is already used by another invoice.']
+
+        doc_amount = None
+        if raw_amount not in (None, ''):
+            try:
+                doc_amount = Decimal(str(raw_amount)).quantize(Decimal('0.01'))
+                if doc_amount <= 0:
+                    errors['salesDocumentAmount'] = ['Amount must be greater than zero.']
+            except InvalidOperation:
+                errors['salesDocumentAmount'] = ['Enter a valid amount.']
+
         valid_types = {c[0] for c in Invoice.SALES_DOCUMENT_CHOICES}
         if doc_type and doc_type not in valid_types:
             errors['salesDocumentType'] = ['Choose a sales voucher or an official receipt.']
         if len(doc_number) > 50:
             errors['salesDocumentNumber'] = ['Document number is too long (max 50 characters).']
-        if doc_number and not doc_type:
-            errors['salesDocumentType'] = ['Choose the document type.']
-        if doc_type and not doc_number:
-            errors['salesDocumentNumber'] = ['Enter the document number.']
+        if len(doc_company) > 150:
+            errors['salesDocumentCompany'] = ['Company name is too long (max 150 characters).']
+
+        any_doc = bool(doc_number or doc_company or doc_amount is not None)
+        if any_doc:
+            if not doc_type:
+                errors.setdefault('salesDocumentType', ['Choose the document type.'])
+            if not doc_number:
+                errors.setdefault('salesDocumentNumber', ['Enter the document number.'])
+            if not doc_company:
+                errors.setdefault('salesDocumentCompany', ['Enter the company name.'])
+            if doc_amount is None:
+                errors.setdefault('salesDocumentAmount', ['Enter the amount.'])
+        else:
+            doc_type = ''
+
+        new_doc = (doc_type, doc_number, doc_company, doc_amount)
+        if any_doc and new_doc != old_doc and invoice.status != 'paid':
+            errors.setdefault('salesDocumentNumber', [
+                'The payment must be verified (invoice Paid) before a voucher or receipt can be recorded.'])
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
         invoice.invoiceNumber = new_number
         invoice.salesDocumentType = doc_type
         invoice.salesDocumentNumber = doc_number
-        if not doc_number:
+        invoice.salesDocumentCompany = doc_company
+        invoice.salesDocumentAmount = doc_amount
+        if not any_doc:
             invoice.salesDocumentIssuedAt = None
             invoice.salesDocumentIssuedBy = None
-        elif doc_number != old_doc_number:
+        elif new_doc != old_doc:
             invoice.salesDocumentIssuedAt = timezone.now()
             invoice.salesDocumentIssuedBy = request.user
         invoice.save(update_fields=[
-            'invoiceNumber', 'salesDocumentType', 'salesDocumentNumber',
-            'salesDocumentIssuedAt', 'salesDocumentIssuedBy', 'updatedAt',
+            'invoiceNumber', 'salesDocumentType', 'salesDocumentNumber', 'salesDocumentCompany',
+            'salesDocumentAmount', 'salesDocumentIssuedAt', 'salesDocumentIssuedBy', 'updatedAt',
         ])
 
         if new_number != old_number:
             log_audit(invoice, 'Invoice number changed by Finance', request.user, old_number, new_number,
                       reason=str(data.get('reason', '')), action_type='other')
-        if (doc_number, doc_type) != (old_doc_number, old_doc_type):
+        if new_doc != old_doc:
+            fmt_doc = lambda d: f"{d[0]} {d[1]} | {d[2]} | {d[3] if d[3] is not None else ''}".strip(' |')
             log_audit(invoice, 'Sales voucher / receipt recorded by Finance', request.user,
-                      f"{old_doc_type} {old_doc_number}".strip(), f"{doc_type} {doc_number}".strip(),
-                      reason=str(data.get('reason', '')), action_type='other')
+                      fmt_doc(old_doc), fmt_doc(new_doc), reason=str(data.get('reason', '')), action_type='other')
 
         invoice.refresh_from_db()
         return Response(InvoiceDetailSerializer(invoice).data)

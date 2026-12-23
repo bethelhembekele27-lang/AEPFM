@@ -272,6 +272,8 @@ class Invoice(models.Model):
     # Finance: the sales voucher / official receipt Finance issued for this transaction.
     salesDocumentType = models.CharField(max_length=20, choices=SALES_DOCUMENT_CHOICES, blank=True, default='')
     salesDocumentNumber = models.CharField(max_length=50, blank=True, default='')
+    salesDocumentCompany = models.CharField(max_length=150, blank=True, default='')
+    salesDocumentAmount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     salesDocumentIssuedAt = models.DateTimeField(null=True, blank=True)
     salesDocumentIssuedBy = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+'

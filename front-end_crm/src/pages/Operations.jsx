@@ -498,6 +498,11 @@ function exportRecords() {
                     {inv.salesDocumentIssued ? (
                       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                         <span className="mono">{inv.salesDocumentNumber}</span>
+                        {inv.salesDocumentAmount != null && (
+                          <span style={{ fontSize: 11, color: "var(--text-3)" }}>
+                            {inv.salesDocumentCompany ? `${inv.salesDocumentCompany} · ` : ""}ETB {Number(inv.salesDocumentAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                          </span>
+                        )}
                         <span style={{ fontSize: 11, color: "var(--text-3)" }}>
                           {inv.salesDocumentType === "sales_voucher" ? "Sales voucher" : "Official receipt"}
                         </span>

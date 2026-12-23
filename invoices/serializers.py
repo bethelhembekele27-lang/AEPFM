@@ -196,7 +196,7 @@ class InvoiceListSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSerialize
             'latestReceiptStatus', 'latestReceiptReviewedAt',
             'batchName', 'productNames', 'vatRate', 'withholdingRate',
             'vatAmount', 'withholdingAmount', 'payableAmount',
-            'salesDocumentType', 'salesDocumentNumber', 'salesDocumentIssuedAt',
+            'salesDocumentType', 'salesDocumentNumber', 'salesDocumentCompany', 'salesDocumentAmount', 'salesDocumentIssuedAt',
             'salesDocumentIssued', 'salesDocumentIssuedBy', 'isCompany',
         ]
 
@@ -249,7 +249,7 @@ class InvoiceDetailSerializer(InvoiceWinnerFieldsMixin, serializers.ModelSeriali
             'feePercentage', 'verifiedBy', 'columnMapping', 'smsSentAt', 'smsSendCount', 'writeOffReason', 'escalatedAt',
             'batchName', 'productNames', 'vatRate', 'withholdingRate',
             'vatAmount', 'withholdingAmount', 'payableAmount',
-            'salesDocumentType', 'salesDocumentNumber', 'salesDocumentIssuedAt',
+            'salesDocumentType', 'salesDocumentNumber', 'salesDocumentCompany', 'salesDocumentAmount', 'salesDocumentIssuedAt',
             'salesDocumentIssued', 'salesDocumentIssuedBy', 'isCompany',
         ]
 
@@ -518,6 +518,9 @@ class ManagerPaymentSerializer(PaymentSerializer):
     salesDocumentIssued = serializers.BooleanField(source='invoice.salesDocumentIssued', read_only=True)
     salesDocumentType = serializers.CharField(source='invoice.salesDocumentType', read_only=True)
     salesDocumentNumber = serializers.CharField(source='invoice.salesDocumentNumber', read_only=True)
+    companyName = serializers.CharField(source='invoice.winner.companyName', read_only=True)
+    salesDocumentCompany = serializers.CharField(source='invoice.salesDocumentCompany', read_only=True)
+    salesDocumentAmount = serializers.DecimalField(source='invoice.salesDocumentAmount', max_digits=14, decimal_places=2, read_only=True, allow_null=True)
     vatAmount = serializers.DecimalField(source='invoice.vatAmount', max_digits=14, decimal_places=2, read_only=True)
     withholdingAmount = serializers.DecimalField(source='invoice.withholdingAmount', max_digits=14, decimal_places=2, read_only=True)
     payableAmount = serializers.DecimalField(source='invoice.payableAmount', max_digits=14, decimal_places=2, read_only=True)
@@ -544,6 +547,7 @@ class ManagerPaymentSerializer(PaymentSerializer):
             'uploadedBy',
             'salesDocumentIssued', 'salesDocumentType', 'salesDocumentNumber',
             'vatAmount', 'withholdingAmount', 'payableAmount',
+            'companyName', 'salesDocumentCompany', 'salesDocumentAmount',
         ]
 
     extraction = serializers.SerializerMethodField()

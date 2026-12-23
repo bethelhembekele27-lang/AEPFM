@@ -3,6 +3,22 @@ import { money } from "../data";
 import { apiCall } from "../api";
 import SendSmsBulkModal from "../components/SendSmsBulkModal";
 
+const segBtn = (active, accent) => ({
+  padding: "5px 12px", fontSize: 12.5, fontWeight: active ? 600 : 500, cursor: "pointer",
+  border: "none", fontFamily: "'Inter'", transition: "background .12s, color .12s",
+  background: active ? (accent ? "var(--brass)" : "var(--text-2)") : "transparent",
+  color: active ? "#fff" : "var(--text-2)",
+});
+
+function TypeToggle({ isCompany, onChange, label }) {
+  return (
+    <div role="group" aria-label={label} style={{ display: "inline-flex", border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden", background: "var(--panel)" }}>
+      <button type="button" aria-pressed={!isCompany} onClick={() => onChange(false)} style={segBtn(!isCompany, false)}>Individual</button>
+      <button type="button" aria-pressed={!!isCompany} onClick={() => onChange(true)} style={segBtn(!!isCompany, true)}>Company</button>
+    </div>
+  );
+}
+
 export default function ImportBatches({ role, token, privileges }) {
   const canImport = (privileges || []).includes("import_batches");
   const [company, setCompany] = useState("");
@@ -215,16 +231,7 @@ export default function ImportBatches({ role, token, privileges }) {
             <table>
               <thead><tr>
                 <th>Bidder</th><th>Phone</th><th>Lots</th><th>Total fee</th><th>Fee %</th>
-                <th>
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", whiteSpace: "nowrap" }}>
-                    <input
-                      type="checkbox"
-                      checked={(preview.groupedWinners || []).length > 0 && preview.groupedWinners.every((w) => w.isCompany)}
-                      onChange={(e) => setAllCompanies(e.target.checked)}
-                    />
-                    Company
-                  </label>
-                </th>
+                <th>Bidder type</th>
               </tr></thead>
               <tbody>
                 {(preview.groupedWinners || []).map((w, i) => (
@@ -237,24 +244,22 @@ export default function ImportBatches({ role, token, privileges }) {
                     <td className="mono">{w.lots?.length || 0}</td>
                     <td className="amount">{money(parseFloat(w.totalFee || 0).toFixed(2))}</td>
                     <td className="mono">{parseFloat(w.feePercentage || 0.95).toFixed(2)}%</td>
-                    <td>
-                      <input
-                        type="checkbox"
-                        checked={!!w.isCompany}
-                        onChange={(e) => setWinnerCompany(i, e.target.checked)}
-                        aria-label={`${w.bidderName} is a company`}
-                        style={{ cursor: "pointer" }}
-                      />
-                    </td>
+                    <td><TypeToggle isCompany={w.isCompany} onChange={(v) => setWinnerCompany(i, v)} label={`${w.bidderName} bidder type`} /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <div className="locked-note" style={{ marginBottom: 14 }}>Fee % is editable per winner before confirming — click a row to adjust.</div>
-          <div className="locked-note" style={{ marginBottom: 14 }}>
-            Tick <b>Company</b> for winners that are companies: their invoice letter then includes the withholding tax request.
-            Winners with a company name in the sheet are already ticked.
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", background: "var(--paper)", border: "1px solid var(--border)", borderRadius: 8, padding: "10px 14px", marginBottom: 14 }}>
+            <div style={{ fontSize: 12.5, color: "var(--text-2)", lineHeight: 1.5, maxWidth: 520 }}>
+              <b style={{ color: "var(--text)" }}>{(preview.groupedWinners || []).filter((w) => w.isCompany).length} of {(preview.groupedWinners || []).length}</b> winners marked as companies.
+              Company letters add the withholding tax request; winners with a company name in the sheet start as companies.
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: 11.5, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Mark all</span>
+              <TypeToggle isCompany={(preview.groupedWinners || []).length > 0 && preview.groupedWinners.every((w) => w.isCompany)} onChange={setAllCompanies} label="Mark all winners" />
+            </div>
           </div>
           <div className="field" style={{ maxWidth: 220, marginBottom: 14 }}>
             <div className="fl">Due date <span className="opt">(defaults to +14 days)</span></div>
